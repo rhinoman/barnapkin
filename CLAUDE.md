@@ -139,5 +139,7 @@ The loop:
   `src/server/mcp/prompts.ts`.
 - **Commands:** `npm run dev` (daemon `--dev` + Vite on :5173), `npm run build`,
   `npm start` (built daemon on :6275), `npm run typecheck`, `npm test` (unit + integration),
-  `npm run test:e2e` (builds, then headless Chromium via Playwright).
+  `npm run test:e2e` (builds, then headless Chromium via Playwright), `npm run lint` (oxlint),
+  `npm run format` (Prettier). A pre-commit hook (simple-git-hooks + lint-staged) formats and
+  lints staged files; `preserveUnused` keeps the MOOSEDev hooks in `.git/hooks`.
 - **Debugging:** open the board with `?debug` to get the Excalidraw API as `window.napkinApi`.
