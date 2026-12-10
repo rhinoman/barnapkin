@@ -1,9 +1,10 @@
-// MCP read tools. Each handler is a plain function of its arguments and the
-// daemon's store and hub, so it can be tested without HTTP. Reads come from
-// the daemon's memory; only get_snapshot needs a browser window (to render).
+// MCP read tools, and the helpers the write tools (writes.ts) share. Each
+// handler is a plain function of its arguments and the daemon's store and hub,
+// so it can be tested without HTTP. Reads come from the daemon's memory; only
+// get_snapshot needs a browser window (to render).
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { authorOf, compactElements, type PointDetail } from "../../shared/compact.js";
-import { elementBBox, intersects, type BBox } from "../../shared/geometry.js";
+import { compactElements, type PointDetail } from "../../shared/compact.js";
+import { containsBox, elementBBox, intersects, type BBox } from "../../shared/geometry.js";
 import { extractGraph, toMermaid } from "../../shared/graph.js";
 import { DEFAULT_BOARD, snapshotResultSchema, type BoardElement } from "../../shared/protocol.js";
 import type { Board, BoardStore } from "../boards.js";
@@ -14,6 +15,8 @@ export interface ToolContext {
   hub: Hub;
   /** URL of the web board as the user opens it (the Vite server in development). */
   boardUrl: (board: string) => string;
+  /** How long a write may take, queueing included (default 15 s; shorter in tests). */
+  applyTimeoutMs?: number;
 }
 
 export type Scope = "all" | "viewport" | "selection";
@@ -81,11 +84,11 @@ export async function getElements(ctx: ToolContext, args: GetElementsArgs): Prom
   const board = await resolveBoard(ctx, args);
   const picked = pickRegion(ctx, board, args);
   if ("error" in picked) return error(picked.error);
-  const elements = picked.elements.filter(
-    (e) => (!args.types || args.types.includes(e.type)) && (!args.author || authorOf(e) === args.author),
-  );
   const presence = ctx.hub.presence(board.name);
-  const compact = compactElements(elements, { points: args.points ?? "auto" });
+  // Filtered after compacting, so a shape or arrow still gets the label of its (text) bound element.
+  const compact = compactElements(picked.elements, { points: args.points ?? "auto" }).filter(
+    (e) => (!args.types || args.types.includes(e.type)) && (!args.author || e.author === args.author),
+  );
   const start = Math.min(args.cursor ?? 0, compact.length);
   const page = [];
   let size = 0;
@@ -195,8 +198,11 @@ export async function getSnapshot(ctx: ToolContext, args: GetSnapshotArgs): Prom
 
 type Picked = { elements: BoardElement[]; whole: boolean } | { error: string };
 
-/** The live elements a region covers; `whole` when no filter was given. */
-export function pickRegion(ctx: ToolContext, board: Board, region: Region): Picked {
+/**
+ * The live elements a region covers; `whole` when no filter was given. Reads
+ * take what overlaps `bbox`; deletes only what lies entirely inside it.
+ */
+export function pickRegion(ctx: ToolContext, board: Board, region: Region, bbox: "overlapping" | "inside" = "overlapping"): Picked {
   let elements = board.liveElements();
   let whole = true;
   const scope = region.scope ?? "all";
@@ -219,10 +225,21 @@ export function pickRegion(ctx: ToolContext, board: Board, region: Region): Pick
   }
   if (region.bbox) {
     const box = region.bbox;
-    elements = elements.filter((e) => intersects(elementBBox(e), box));
+    if (bbox === "inside") {
+      // A label comes only with its shape: a bbox around the middle of a big box must not strip its label.
+      const inside = new Set(elements.filter((e) => containerOf(e) === null && containsBox(box, elementBBox(e))).map((e) => e.id));
+      elements = elements.filter((e) => inside.has(containerOf(e) ?? e.id));
+    } else {
+      elements = elements.filter((e) => intersects(elementBBox(e), box));
+    }
     whole = false;
   }
   return { elements, whole };
+}
+
+/** The shape (or arrow) a label belongs to; null for anything that isn't a label. */
+function containerOf(e: BoardElement): string | null {
+  return e.type === "text" ? e.containerId : null;
 }
 
 /** The elements whose ids are given, plus, for frames, what is in them, and the labels of all of those. */
@@ -273,7 +290,7 @@ function roundBox(b: BBox): BBox {
   return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) };
 }
 
-function json(value: unknown): CallToolResult {
+export function json(value: unknown): CallToolResult {
   return text(JSON.stringify(value));
 }
 
@@ -281,6 +298,6 @@ function text(value: string): CallToolResult {
   return { content: [{ type: "text", text: value }] };
 }
 
-function error(message: string): CallToolResult {
+export function error(message: string): CallToolResult {
   return { content: [{ type: "text", text: message }], isError: true };
 }

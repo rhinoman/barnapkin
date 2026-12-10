@@ -228,3 +228,52 @@ export function distanceBoxToPolyline(b: BBox, pts: readonly (readonly [number, 
 export function roundBBox(b: BBox): [number, number, number, number] {
   return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)];
 }
+
+/** Centre of an element (rotation keeps it in place). */
+export function centreOf(e: BoardElement): Point {
+  const b = elementBBox(e);
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+/**
+ * Where a ray from the element's centre toward `toward` crosses its outline:
+ * exact for rectangles, ellipses and diamonds (rotation included), the
+ * bounding box for anything else. `toward` may lie inside the element; the
+ * centre itself is returned when `toward` is the centre.
+ */
+export function outlinePoint(e: BoardElement, toward: Point): Point {
+  const s = shaped(e);
+  const linear = s.points !== undefined;
+  const box = linear ? elementBBox(e) : { x: s.x, y: s.y, width: s.width, height: s.height };
+  const angle = linear ? 0 : (s.angle ?? 0);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  // Work in the element's own (unrotated) frame, centred on the origin.
+  const [dx, dy] = rotate(toward.x - cx, toward.y - cy, -angle);
+  if (dx === 0 && dy === 0) return { x: cx, y: cy };
+  const rx = ratio(dx, box.width / 2);
+  const ry = ratio(dy, box.height / 2);
+  // How far along (dx, dy) the outline is: 1 / its "radius" in that direction.
+  const scale = e.type === "ellipse" ? Math.hypot(rx, ry) : e.type === "diamond" ? rx + ry : Math.max(rx, ry);
+  const [ox, oy] = rotate(dx / scale, dy / scale, angle);
+  return { x: cx + ox, y: cy + oy };
+}
+
+/** |d| / half, where a zero-size side makes any movement along it infinite. */
+function ratio(d: number, half: number): number {
+  return d === 0 ? 0 : Math.abs(d) / half;
+}
+
+function rotate(x: number, y: number, angle: number): [number, number] {
+  if (!angle) return [x, y];
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [x * cos - y * sin, x * sin + y * cos];
+}
+
+/** Whether p lies inside (or on) the element's outline, as outlinePoint draws it. */
+export function insideOutline(e: BoardElement, p: Point): boolean {
+  const c = centreOf(e);
+  const edge = outlinePoint(e, p);
+  return Math.hypot(p.x - c.x, p.y - c.y) <= Math.hypot(edge.x - c.x, edge.y - c.y);
+}

@@ -1,7 +1,7 @@
 // An MCP client reading a board that is open in headless Chromium: the
 // snapshot is rendered by the real Excalidraw exporter, and presence
 // (selection, viewport) comes from the real page.
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -183,5 +183,157 @@ describe("MCP reads with the board open", () => {
 
     const visible = JSON.parse((await call("get_elements", { scope: "viewport", points: "none" })).content[0]!.text!);
     expect(visible.count).toBe(5);
+  });
+});
+
+// --- Writes -----------------------------------------------------------------
+
+type Compact = { id: string; type: string; bbox: number[]; label?: string; start?: string; end?: string; author: string };
+
+async function elements(args: Record<string, unknown> = {}): Promise<Compact[]> {
+  return JSON.parse((await call("get_elements", { points: "none", ...args })).content[0]!.text!).elements;
+}
+
+/** The page's scene, as the user sees it. */
+function sceneOf(page: Page): Promise<Record<string, unknown>[]> {
+  return page.evaluate(() =>
+    (window as unknown as { napkinApi: { getSceneElements(): Record<string, unknown>[] } }).napkinApi
+      .getSceneElements()
+      .map((e) => ({ ...e })),
+  );
+}
+
+async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 5000): Promise<T> {
+  let value = await read();
+  for (const start = Date.now(); !done(value) && Date.now() - start < ms; ) {
+    await new Promise((r) => setTimeout(r, 100));
+    value = await read();
+  }
+  return value;
+}
+
+async function savedIds(): Promise<string[]> {
+  try {
+    const file = JSON.parse(await readFile(join(dir, ".napkin", "main.excalidraw"), "utf8"));
+    return (file.elements as { id: string }[]).map((e) => e.id).sort();
+  } catch {
+    return [];
+  }
+}
+
+/** A hand-drawn closed loop around a box area, as the pen would leave it. */
+function stroke(id: string, x: number, y: number, w: number, h: number): BoardElement {
+  const points = [[0, 0], [w, 0], [w, h], [0, h], [1, 1]];
+  return {
+    id, type: "freedraw", x, y, width: w, height: h, angle: 0, points, pressures: [], simulatePressure: true,
+    version: 1, versionNonce: 1, isDeleted: false, strokeColor: "#1e1e1e", strokeStyle: "solid", opacity: 100,
+  } as unknown as BoardElement;
+}
+
+describe("MCP writes with the board open", () => {
+  it("adds boxes joined by a bound arrow, saves them, and one Ctrl+Z takes them all back", async () => {
+    const page = await openBoard();
+    const added = await call("add_elements", {
+      elements: [
+        { type: "rectangle", ref: "api", label: "API", x: 0, y: 0 },
+        { type: "rectangle", ref: "db", label: "Database", near: { to: { ref: "api" }, side: "right" } },
+        { type: "arrow", from: { ref: "api" }, to: { ref: "db" }, label: "SQL" },
+      ],
+    });
+    expect(added.isError).toBe(false);
+    const out = JSON.parse(added.content[0]!.text!);
+    expect(out.created.map((c: { ref?: string; type: string }) => c.ref ?? c.type)).toEqual(["api", "db", "arrow"]);
+    const id = (ref: string) => out.created.find((c: { ref?: string }) => c.ref === ref).id as string;
+
+    // The daemon has the elements as soon as the tool returns.
+    const graph = await call("get_graph", { format: "mermaid" });
+    expect(graph.content[0]!.text).toBe('flowchart LR\n  n1["API"]\n  n2["Database"]\n  n1 -->|"SQL"| n2');
+    const arrow = (await elements({ types: ["arrow"] }))[0]!;
+    expect(arrow).toMatchObject({ start: id("api"), end: id("db"), label: "SQL", author: "agent" });
+
+    // The arrow runs from box edge to box edge in the user's scene.
+    const scene = await sceneOf(page);
+    const byId = new Map(scene.map((e) => [e.id as string, e]));
+    const a = byId.get(id("api")) as { x: number; width: number };
+    const d = byId.get(id("db")) as { x: number };
+    const sceneArrow = byId.get(arrow.id) as { x: number; width: number; startBinding: unknown };
+    expect(sceneArrow.x).toBeCloseTo(a.x + a.width + 6, 0);
+    expect(sceneArrow.x + sceneArrow.width).toBeCloseTo(d.x - 6, 0);
+    expect(sceneArrow.startBinding).toMatchObject({ elementId: id("api"), focus: 0, gap: 6 });
+
+    // A snapshot renders them.
+    expect((await call("get_snapshot")).isError).toBe(false);
+
+    // Saved to the board file.
+    const ids = await waitFor(savedIds, (s) => s.length === 6);
+    expect(ids).toHaveLength(6); // 2 boxes, their labels, the arrow and its label
+
+    // One undo in the user's window removes the whole write, everywhere.
+    await page.keyboard.press("ControlOrMeta+z");
+    expect(await waitFor(() => elements(), (e) => e.length === 0)).toEqual([]);
+    expect(await waitFor(savedIds, (s) => s.length === 0)).toEqual([]);
+  });
+
+  it("tidies pen strokes into shapes with one replace", async () => {
+    (await daemon.store.open("main")).apply([stroke("s1", 0, 0, 160, 80), stroke("s2", 400, 0, 160, 80), stroke("s3", 170, 40, 220, 2)]);
+    const page = await openBoard();
+    const tidied = await call("replace_elements", {
+      delete: { types: ["freedraw"] },
+      elements: [
+        { type: "rectangle", ref: "a", label: "Web", x: 0, y: 0, width: 160, height: 80 },
+        { type: "rectangle", ref: "b", label: "Queue", x: 400, y: 0, width: 160, height: 80 },
+        { type: "arrow", from: { ref: "a" }, to: { ref: "b" } },
+      ],
+    });
+    expect(tidied.isError).toBe(false);
+    expect(JSON.parse(tidied.content[0]!.text!).deleted.sort()).toEqual(["s1", "s2", "s3"]);
+
+    const after = await elements();
+    expect(after.filter((e) => e.type === "freedraw")).toEqual([]);
+    const graph = JSON.parse((await call("get_graph", { format: "json" })).content[0]!.text!);
+    expect(graph.nodes.map((n: { label: string }) => n.label).sort()).toEqual(["Queue", "Web"]);
+    expect(graph.edges).toHaveLength(1);
+
+    // One undo brings the strokes back and removes the shapes.
+    await page.keyboard.press("ControlOrMeta+z");
+    const undone = await waitFor(() => elements(), (e) => e.every((x) => x.type === "freedraw") && e.length === 3);
+    expect(undone.map((e) => e.id).sort()).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("moves a box with its arrow, and turns a suggestion into a normal element", async () => {
+    const page = await openBoard();
+    const added = JSON.parse(
+      (
+        await call("add_elements", {
+          proposal: true,
+          elements: [
+            { type: "rectangle", ref: "a", label: "A", x: 0, y: 0, width: 120, height: 60 },
+            { type: "rectangle", ref: "b", label: "B", x: 300, y: 0, width: 120, height: 60 },
+            { type: "arrow", ref: "ab", from: { ref: "a" }, to: { ref: "b" } },
+          ],
+        })
+      ).content[0]!.text!,
+    );
+    const id = (ref: string) => added.created.find((c: { ref?: string }) => c.ref === ref).id as string;
+    let byId = new Map((await sceneOf(page)).map((e) => [e.id as string, e]));
+    expect(byId.get(id("a"))).toMatchObject({ strokeStyle: "dashed", opacity: 60 });
+
+    const moved = await call("update_elements", { updates: [{ id: id("b"), dy: 200 }, { id: id("a"), accept: true }] });
+    expect(moved.isError).toBe(false);
+    byId = new Map((await sceneOf(page)).map((e) => [e.id as string, e]));
+    expect(byId.get(id("a"))).toMatchObject({ strokeStyle: "solid", opacity: 100 });
+    expect(byId.get(id("b"))).toMatchObject({ y: 200 });
+    const arrow = byId.get(id("ab")) as { y: number; height: number; points: number[][] };
+    // The arrow now runs down to the moved box.
+    expect(arrow.y + arrow.points.at(-1)![1]!).toBeGreaterThan(150);
+    const arrowLabel = (await elements({ ids: [id("ab")] }))[0]!;
+    expect(arrowLabel).toMatchObject({ start: id("a"), end: id("b") });
+  });
+
+  it("refuses to draw without a browser window but still reads", async () => {
+    const added = await call("add_elements", { elements: [{ type: "rectangle", label: "X" }] });
+    expect(added.isError).toBe(true);
+    expect(added.content[0]!.text).toMatch(/open .*board=main/);
+    expect((await call("get_elements")).isError).toBe(false);
   });
 });

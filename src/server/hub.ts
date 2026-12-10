@@ -38,12 +38,28 @@ export interface RequestOptions {
   waitForBrowserMs?: number;
   /** How long the browser may take to answer. */
   timeoutMs?: number;
+  /** Stops waiting for a browser window to open the board. A request already sent is not withdrawn. */
+  signal?: AbortSignal;
 }
 
 /** No browser window has the board open, so work that needs Excalidraw cannot run. */
 export class NoBrowserError extends Error {
   constructor(readonly board: string) {
     super(`No browser window has board "${board}" open.`);
+  }
+}
+
+/** The request was cancelled before it was sent to a browser, so nothing was done. */
+export class RequestCancelledError extends Error {
+  constructor() {
+    super("The request was cancelled before reaching a browser window.");
+  }
+}
+
+/** The request was sent but the browser did not answer in time; it may still act on it. */
+export class RpcTimeoutError extends Error {
+  constructor(readonly board: string) {
+    super(`The browser window for board "${board}" did not answer in time.`);
   }
 }
 
@@ -102,12 +118,14 @@ export class Hub {
     params: RpcMethods[M]["params"],
     options: RequestOptions = {},
   ): Promise<RpcMethods[M]["result"]> {
-    const client = this.primary(board) ?? (await this.waitForBrowser(board, options.waitForBrowserMs ?? 5000));
+    if (options.signal?.aborted) throw new RequestCancelledError();
+    const client =
+      this.primary(board) ?? (await this.waitForBrowser(board, options.waitForBrowserMs ?? 5000, options.signal));
     const rpcId = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(rpcId);
-        reject(new Error(`The browser window for board "${board}" did not answer in time.`));
+        reject(new RpcTimeoutError(board));
       }, options.timeoutMs ?? 10_000);
       this.pending.set(rpcId, {
         client,
@@ -141,8 +159,12 @@ export class Hub {
     return best;
   }
 
-  private waitForBrowser(board: string, timeoutMs: number): Promise<Client> {
+  private waitForBrowser(board: string, timeoutMs: number, signal?: AbortSignal): Promise<Client> {
     return new Promise((resolve, reject) => {
+      const onAbort = (): void => {
+        cleanup();
+        reject(new RequestCancelledError());
+      };
       const waiter = {
         check: (): void => {
           const client = this.primary(board);
@@ -158,12 +180,14 @@ export class Hub {
       const cleanup = (): void => {
         clearTimeout(timer);
         this.joinWaiters.delete(waiter);
+        signal?.removeEventListener("abort", onAbort);
       };
       const timer = setTimeout(() => {
         cleanup();
         reject(new NoBrowserError(board));
       }, timeoutMs);
       this.joinWaiters.add(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 

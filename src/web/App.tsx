@@ -2,6 +2,7 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_BOARD, isValidBoardName } from "../shared/protocol";
+import { createApplier } from "./apply";
 import { takeSnapshot } from "./snapshot";
 import { BoardSync, type SyncStatus } from "./sync";
 
@@ -31,6 +32,7 @@ export function App() {
     if (!api) return;
     const sync = new BoardSync(api, board, (s, detail) => setStatus({ status: s, detail }), {
       snapshot: (params) => takeSnapshot(api, params),
+      apply: createApplier(api),
     });
     // ?debug exposes the Excalidraw API and the sync for end-to-end tests and console poking.
     if (new URLSearchParams(location.search).has("debug")) Object.assign(window, { napkinApi: api, napkinSync: sync });

@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
 /** Bumped whenever messages change, so an old open tab is told to reload. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Browsers split larger batches (e.g. a dropped-in file) into several messages. */
 export const MAX_ELEMENTS_PER_MESSAGE = 1000;
@@ -125,8 +125,137 @@ export const snapshotResultSchema = z.object({
   untagged: z.number().int().nonnegative().optional(),
 });
 
+// --- Agent writes: the "apply" request ---------------------------------------
+//
+// The daemon plans a write (resolves references, places shapes, expands what a
+// delete covers) and the board's primary window applies it as ONE undoable
+// scene update: it measures text with Excalidraw, then runs the shared edit
+// engine (src/shared/edit.ts) against its live scene, which binds and routes
+// arrows, cascades deletes and moves, and assigns z-order.
+
+/** Excalidraw style properties an agent may set (Excalidraw's own field names and values). */
+export interface ElementStyle {
+  strokeColor?: string;
+  backgroundColor?: string;
+  fillStyle?: "hachure" | "cross-hatch" | "solid";
+  strokeWidth?: number;
+  strokeStyle?: "solid" | "dashed" | "dotted";
+  /** 0 = clean lines, 1 = sketchy (Excalidraw's default), 2 = very sketchy. */
+  roughness?: number;
+  /** 0–100. */
+  opacity?: number;
+  /** Text and labels. */
+  fontSize?: number;
+  /** Excalidraw FONT_FAMILY id: 5 hand-drawn (Excalifont), 6 normal (Nunito), 8 code (Comic Shanns). */
+  fontFamily?: number;
+}
+
+/** BarNapkin's record on every element an agent creates, kept in customData.napkin. */
+export interface NapkinMeta {
+  author: "agent";
+  op: "add" | "replace";
+  /** When it was written (epoch ms). */
+  at: number;
+  /** A suggestion: drawn dashed and faded until accepted. */
+  proposal?: true;
+  /** A proposal's own strokeStyle and opacity, restored when it is accepted (kept by the edit engine). */
+  unproposed?: { strokeStyle: string; opacity: number };
+}
+
+/** One end of an arrow or line: attached to an element's outline (and bound, for arrows) or a fixed scene point. */
+export type LinkEnd = { id: string } | { x: number; y: number };
+
+/** An element to create, fully placed by the daemon. Ids are chosen by the daemon. */
+export type NewElement =
+  | {
+      id: string;
+      type: "rectangle" | "ellipse" | "diamond";
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      label?: string;
+      style: ElementStyle;
+      meta: NapkinMeta;
+    }
+  | { id: string; type: "text"; x: number; y: number; text: string; style: ElementStyle; meta: NapkinMeta }
+  | {
+      id: string;
+      type: "arrow" | "line";
+      start: LinkEnd;
+      end: LinkEnd;
+      /** Absolute scene points the path passes through between its ends. */
+      via?: [number, number][];
+      label?: string;
+      style: ElementStyle;
+      meta: NapkinMeta;
+    };
+
+/** A change to an existing element. Omitted fields are left alone. */
+export interface ElementUpdate {
+  id: string;
+  /** New top-left corner and size. A shape's label and attached arrows follow it. */
+  x?: number;
+  y?: number;
+  /** A move relative to wherever the element is when the change reaches the board (wins over x/y). */
+  dx?: number;
+  dy?: number;
+  width?: number;
+  height?: number;
+  style?: ElementStyle;
+  /** New label of a shape or arrow, or new content of a text element; "" removes a label. */
+  text?: string;
+  /** Turn a proposal into an ordinary element (solid, fully opaque). */
+  accept?: true;
+}
+
+export interface ApplyParams {
+  create: NewElement[];
+  update: ElementUpdate[];
+  /** Ids to delete; their labels go with them and arrows attached to them are detached. */
+  delete: string[];
+  /** Shown briefly on the board, e.g. "An agent added 3 elements". */
+  toast: string;
+  /** Epoch ms after which the window must not apply this any more (the daemon has given up waiting). */
+  deadline: number;
+}
+
+export interface AppliedElement {
+  id: string;
+  type: string;
+  /** [x, y, width, height] after the change, rounded. */
+  bbox: [number, number, number, number];
+}
+
+export interface ApplyResult {
+  created: AppliedElement[];
+  updated: AppliedElement[];
+  /** Every element deleted, including labels removed with their shape. */
+  deleted: string[];
+  /** Ids the change referred to that were already gone when it reached the board. */
+  missing: string[];
+  /** Ids left alone because the user was editing them (typing their text) when the change arrived. */
+  busy: string[];
+}
+
+const appliedElement = z.object({
+  id: z.string(),
+  type: z.string(),
+  bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+});
+
+/** Checks a browser's answer to an apply request. */
+export const applyResultSchema = z.object({
+  created: z.array(appliedElement),
+  updated: z.array(appliedElement),
+  deleted: z.array(z.string()),
+  missing: z.array(z.string()),
+  busy: z.array(z.string()),
+});
+
 export interface RpcMethods {
   snapshot: { params: SnapshotParams; result: SnapshotResult };
+  apply: { params: ApplyParams; result: ApplyResult };
 }
 export type RpcMethod = keyof RpcMethods;
 

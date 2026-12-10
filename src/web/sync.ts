@@ -145,6 +145,8 @@ export class BoardSync {
     try {
       const handler = this.handlers[msg.method] as (params: unknown) => Promise<unknown>;
       const result = await handler(msg.params);
+      // Send any scene changes first: the daemon must have an agent's new elements before its tool returns.
+      this.syncNow();
       this.send({ type: "rpc_result", rpcId: msg.rpcId, ok: true, result });
     } catch (err) {
       this.send({ type: "rpc_result", rpcId: msg.rpcId, ok: false, error: err instanceof Error ? err.message : String(err) });

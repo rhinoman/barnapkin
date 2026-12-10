@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startDaemon, type Daemon } from "../../src/server/http.js";
-import { NoBrowserError } from "../../src/server/hub.js";
+import { NoBrowserError, RequestCancelledError, RpcTimeoutError } from "../../src/server/hub.js";
 import { PROTOCOL_VERSION, type Presence, type ServerMessage } from "../../src/shared/protocol.js";
 
 let dir: string;
@@ -127,6 +127,20 @@ describe("hub request routing", () => {
     expect(other.rpcIds).toHaveLength(0);
   });
 
+  it("stops waiting for a window when the request is cancelled, and never sends it", async () => {
+    const abort = new AbortController();
+    const p = daemon.hub.request("main", "snapshot", params, { waitForBrowserMs: 5000, signal: abort.signal });
+    const settled = expect(p).rejects.toBeInstanceOf(RequestCancelledError);
+    await sleep(20);
+    abort.abort();
+    await settled;
+    const w = await windowOn("main");
+    await sleep(20);
+    expect(w.rpcIds).toHaveLength(0);
+    // An already-cancelled request is refused without waiting.
+    await expect(daemon.hub.request("main", "snapshot", params, { signal: abort.signal })).rejects.toBeInstanceOf(RequestCancelledError);
+  });
+
   it("rejects when the window closes mid-request", async () => {
     const w = await windowOn("main");
     const p = daemon.hub.request("main", "snapshot", params, fast);
@@ -139,7 +153,7 @@ describe("hub request routing", () => {
   it("rejects when the window does not answer in time", async () => {
     const w = await windowOn("main");
     const p = daemon.hub.request("main", "snapshot", params, { timeoutMs: 50, waitForBrowserMs: 50 });
-    const settled = expect(p).rejects.toThrow(/did not answer in time/);
+    const settled = expect(p).rejects.toBeInstanceOf(RpcTimeoutError);
     await w.ready();
     await settled;
     // A late answer is ignored without harm.
