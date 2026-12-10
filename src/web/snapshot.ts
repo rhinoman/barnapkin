@@ -25,7 +25,9 @@ export async function takeSnapshot(api: ExcalidrawImperativeAPI, params: Snapsho
   if (params.ids) {
     const wanted = new Set(params.ids);
     // A label is a separate text element; keep it with its shape or arrow.
-    elements = live.filter((e) => wanted.has(e.id) || (e.type === "text" && e.containerId && wanted.has(e.containerId)));
+    elements = live.filter(
+      (e) => wanted.has(e.id) || (e.type === "text" && e.containerId && wanted.has(e.containerId)),
+    );
   }
   if (elements.length === 0) throw new Error("There is nothing to draw: no elements match.");
 

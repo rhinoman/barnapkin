@@ -84,9 +84,7 @@ export function elementBBox(e: BoardElement): BBox {
 }
 
 export function intersects(a: BBox, b: BBox): boolean {
-  return (
-    a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height
-  );
+  return a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height;
 }
 
 export function containsBox(outer: BBox, inner: BBox): boolean {
@@ -133,10 +131,7 @@ export function absolutePoints(e: BoardElement): [number, number][] {
   const { x: cx, y: cy } = pivotOf(baseBBox(s));
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  return abs.map(([px, py]) => [
-    cx + (px - cx) * cos - (py - cy) * sin,
-    cy + (px - cx) * sin + (py - cy) * cos,
-  ]);
+  return abs.map(([px, py]) => [cx + (px - cx) * cos - (py - cy) * sin, cy + (px - cx) * sin + (py - cy) * cos]);
 }
 
 /** Scene coords of a linear/freedraw element's first and last point. */
@@ -214,12 +209,7 @@ export function distanceBoxToPolyline(b: BBox, pts: readonly (readonly [number, 
     const a = { x: p[0], y: p[1] };
     const c = { x: q[0], y: q[1] };
     if (edges.some((ed) => segmentsCross([a, c], ed))) return 0;
-    best = Math.min(
-      best,
-      distanceToBox(a, b),
-      distanceToBox(c, b),
-      ...corners.map((k) => distanceToSegment(k, a, c)),
-    );
+    best = Math.min(best, distanceToBox(a, b), distanceToBox(c, b), ...corners.map((k) => distanceToSegment(k, a, c)));
   }
   return best;
 }

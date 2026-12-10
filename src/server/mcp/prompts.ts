@@ -21,7 +21,11 @@ export function tidyPrompt(scopeArg?: string): GetPromptResult {
   }
   const scope = value as Scope;
   const where =
-    scope === "selection" ? "what I have selected on the board" : scope === "viewport" ? "the part of the board on my screen" : "the board";
+    scope === "selection"
+      ? "what I have selected on the board"
+      : scope === "viewport"
+        ? "the part of the board on my screen"
+        : "the board";
   const pass = scope === "all" ? "" : ` (pass scope: "${scope}")`;
   return userMessage(`Tidy my pen sketch on ${where} into clean shapes, using the napkin tools${pass}.
 

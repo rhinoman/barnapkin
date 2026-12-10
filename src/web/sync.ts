@@ -149,7 +149,12 @@ export class BoardSync {
       this.syncNow();
       this.send({ type: "rpc_result", rpcId: msg.rpcId, ok: true, result });
     } catch (err) {
-      this.send({ type: "rpc_result", rpcId: msg.rpcId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      this.send({
+        type: "rpc_result",
+        rpcId: msg.rpcId,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 

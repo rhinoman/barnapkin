@@ -14,7 +14,12 @@ const sockets: WebSocket[] = [];
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "napkin-hub-"));
-  daemon = await startDaemon({ napkinDir: join(dir, ".napkin"), webRoot: null, port: 0, boardOptions: { saveDebounceMs: 10, saveMaxWaitMs: 50 } });
+  daemon = await startDaemon({
+    napkinDir: join(dir, ".napkin"),
+    webRoot: null,
+    port: 0,
+    boardOptions: { saveDebounceMs: 10, saveMaxWaitMs: 50 },
+  });
 });
 
 afterEach(async () => {
@@ -61,12 +66,19 @@ async function windowOn(board: string) {
     ws,
     rpcIds,
     async presence(p: Partial<Presence> = {}) {
-      const full = { focused: true, visible: true, selectedIds: [], viewport: { x: 0, y: 0, width: 1, height: 1 }, ...p };
+      const full = {
+        focused: true,
+        visible: true,
+        selectedIds: [],
+        viewport: { x: 0, y: 0, width: 1, height: 1 },
+        ...p,
+      };
       ws.send(JSON.stringify({ type: "presence", ...full }));
       await waitFor(() => daemon.hub.viewers(board) > 0 && JSON.stringify(daemon.hub.presence(board)) !== undefined);
       await sleep(10); // let the message be processed and timestamps differ
     },
-    answer: (rpcId: string, result: unknown) => ws.send(JSON.stringify({ type: "rpc_result", rpcId, ok: true, result })),
+    answer: (rpcId: string, result: unknown) =>
+      ws.send(JSON.stringify({ type: "rpc_result", rpcId, ok: true, result })),
     ready: () => waitFor(() => rpcIds.length > 0),
   };
   return w;
@@ -131,7 +143,9 @@ describe("hub request routing", () => {
   it("rejects with NoBrowserError when nobody opens the board in time", async () => {
     const other = await windowOn("elsewhere");
     await other.presence();
-    await expect(daemon.hub.request("main", "snapshot", params, { waitForBrowserMs: 50 })).rejects.toBeInstanceOf(NoBrowserError);
+    await expect(daemon.hub.request("main", "snapshot", params, { waitForBrowserMs: 50 })).rejects.toBeInstanceOf(
+      NoBrowserError,
+    );
     expect(other.rpcIds).toHaveLength(0);
   });
 
@@ -146,7 +160,9 @@ describe("hub request routing", () => {
     await sleep(20);
     expect(w.rpcIds).toHaveLength(0);
     // An already-cancelled request is refused without waiting.
-    await expect(daemon.hub.request("main", "snapshot", params, { signal: abort.signal })).rejects.toBeInstanceOf(RequestCancelledError);
+    await expect(daemon.hub.request("main", "snapshot", params, { signal: abort.signal })).rejects.toBeInstanceOf(
+      RequestCancelledError,
+    );
   });
 
   it("rejects when the window closes mid-request", async () => {

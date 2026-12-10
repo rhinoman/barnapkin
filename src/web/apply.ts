@@ -80,8 +80,10 @@ async function whenIdle(api: ExcalidrawImperativeAPI, params: ApplyParams): Prom
     const state = api.getAppState();
     const now = Date.now();
     const editing = state.editingTextElement?.id;
-    const blocking = editing !== undefined && blockedIds(api.getSceneElementsIncludingDeleted(), params, editing).length > 0;
-    if (blocking ? now >= params.deadline - DEADLINE_MARGIN_MS : !isBusy(state) || now - started >= IDLE_WAIT_MS) return;
+    const blocking =
+      editing !== undefined && blockedIds(api.getSceneElementsIncludingDeleted(), params, editing).length > 0;
+    if (blocking ? now >= params.deadline - DEADLINE_MARGIN_MS : !isBusy(state) || now - started >= IDLE_WAIT_MS)
+      return;
     await new Promise((resolve) => setTimeout(resolve, IDLE_POLL_MS));
   }
 }
@@ -90,12 +92,12 @@ async function whenIdle(api: ExcalidrawImperativeAPI, params: ApplyParams): Prom
 function isBusy(s: AppState): boolean {
   return Boolean(
     s.newElement ||
-      s.editingTextElement ||
-      s.resizingElement ||
-      s.multiElement ||
-      s.selectedElementsAreBeingDragged ||
-      s.isResizing ||
-      s.isRotating,
+    s.editingTextElement ||
+    s.resizingElement ||
+    s.multiElement ||
+    s.selectedElementsAreBeingDragged ||
+    s.isResizing ||
+    s.isRotating,
   );
 }
 
@@ -138,7 +140,11 @@ function fontString(fontFamily: number, fontSize: number): string {
  * placeholder is about as wide as the arrow will be, because Excalidraw wraps
  * an arrow's label to a share of the arrow's width.
  */
-function skeleton(item: NewElement, create: readonly NewElement[], scene: readonly ExcalidrawElement[]): ExcalidrawElementSkeleton {
+function skeleton(
+  item: NewElement,
+  create: readonly NewElement[],
+  scene: readonly ExcalidrawElement[],
+): ExcalidrawElementSkeleton {
   const { id, style } = item;
   const look = lookOf(style);
   switch (item.type) {
@@ -210,7 +216,8 @@ function measurementsFor(scene: readonly ExcalidrawElement[], updates: readonly 
     if (!target || target.isDeleted || update.text === "") continue;
     const refont = update.style?.fontSize !== undefined || update.style?.fontFamily !== undefined;
     if (target.type === "text") {
-      if (update.text !== undefined || refont) out.push({ id: update.id, skeleton: textSkeleton(target, update), container: false });
+      if (update.text !== undefined || refont)
+        out.push({ id: update.id, skeleton: textSkeleton(target, update), container: false });
       continue;
     }
     const label = labelElement(target, byId);
@@ -230,7 +237,10 @@ function measurementsFor(scene: readonly ExcalidrawElement[], updates: readonly 
  */
 function textSkeleton(target: ExcalidrawTextElement, update: ElementUpdate): ExcalidrawElementSkeleton {
   const text = update.text ?? target.originalText;
-  const font = fontOf({ fontSize: update.style?.fontSize ?? target.fontSize, fontFamily: update.style?.fontFamily ?? target.fontFamily });
+  const font = fontOf({
+    fontSize: update.style?.fontSize ?? target.fontSize,
+    fontFamily: update.style?.fontFamily ?? target.fontFamily,
+  });
   if (target.autoResize) return { type: "text", x: target.x, y: target.y, text, ...font };
   const width = target.width + 2 * BOUND_TEXT_PADDING;
   return { type: "rectangle", x: target.x, y: target.y, width, height: target.height, label: { text, ...font } };

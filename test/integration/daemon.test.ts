@@ -29,7 +29,14 @@ afterEach(async () => {
 });
 
 function rect(id: string, version: number): BoardElement {
-  return { id, type: "rectangle", version, versionNonce: 1, isDeleted: false, index: `a${id}` } as unknown as BoardElement;
+  return {
+    id,
+    type: "rectangle",
+    version,
+    versionNonce: 1,
+    isDeleted: false,
+    index: `a${id}`,
+  } as unknown as BoardElement;
 }
 
 /** A WebSocket client that queues incoming messages so tests can await them in order. */

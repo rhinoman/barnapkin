@@ -115,7 +115,10 @@ export function extractGraph(elements: readonly BoardElement[]): DiagramGraph {
   const textHosts = shapes.filter((i) => i.el.type !== "frame");
   const texts = items.filter((i) => i.el.type === "text");
   const arrows = items.filter(
-    (i) => (i.el.type === "arrow" || i.el.type === "line") && !isPolygon(i) && absolutePoints(i.el as unknown as BoardElement).length > 0,
+    (i) =>
+      (i.el.type === "arrow" || i.el.type === "line") &&
+      !isPolygon(i) &&
+      absolutePoints(i.el as unknown as BoardElement).length > 0,
   );
   const paths = new Map(arrows.map((a) => [a.el.id, absolutePoints(a.el as unknown as BoardElement)]));
   const freedrawCount = items.filter((i) => i.el.type === "freedraw").length;
@@ -158,10 +161,7 @@ export function extractGraph(elements: readonly BoardElement[]): DiagramGraph {
   // else a stray text. Frames are never snapped to: they enclose everything.
   const poolIds = new Set([...shapes, ...strayTexts].map((p) => p.el.id));
   const snapShapes = shapes.filter((s) => s.el.type !== "frame");
-  const resolve = (
-    bindingId: string | undefined,
-    p: Point,
-  ): { id: string | null; inferred: boolean } => {
+  const resolve = (bindingId: string | undefined, p: Point): { id: string | null; inferred: boolean } => {
     if (bindingId) {
       if (poolIds.has(bindingId)) return { id: bindingId, inferred: false };
       const absorbed = hostOf.get(bindingId)?.el.id ?? byId.get(bindingId)?.el.containerId;
@@ -195,9 +195,7 @@ export function extractGraph(elements: readonly BoardElement[]): DiagramGraph {
     return { a, from, to };
   });
   // A plain line with at most one resolved end is decoration (divider, underline).
-  const edgeItems = resolved.filter(
-    (r) => r.a.el.type === "arrow" || (r.from.id ? 1 : 0) + (r.to.id ? 1 : 0) === 2,
-  );
+  const edgeItems = resolved.filter((r) => r.a.el.type === "arrow" || (r.from.id ? 1 : 0) + (r.to.id ? 1 : 0) === 2);
 
   const usedTexts = new Set<string>();
   const warnings: string[] = [];
@@ -349,10 +347,16 @@ export function toMermaid(graph: DiagramGraph, options: MermaidOptions = {}): st
     const [a, b] = e.direction === "backward" ? [to, from] : [from, to];
     const arrow =
       e.direction === "both"
-        ? e.dashed ? "<-.->" : "<-->"
+        ? e.dashed
+          ? "<-.->"
+          : "<-->"
         : e.direction === "none"
-          ? e.dashed ? "-.-" : "---"
-          : e.dashed ? "-.->" : "-->";
+          ? e.dashed
+            ? "-.-"
+            : "---"
+          : e.dashed
+            ? "-.->"
+            : "-->";
     const lab = e.label ? `|${esc(e.label)}|` : "";
     lines.push(`  ${a} ${arrow}${lab} ${b}`);
   }

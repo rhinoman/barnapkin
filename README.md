@@ -137,16 +137,16 @@ Both work on the board you last focused.
 
 ### Tools
 
-| Tool | What it does |
-|---|---|
-| `list_boards` | Boards in this project, with element and viewer counts |
-| `get_snapshot` | A PNG of the board, the part on screen, or the selection (`saveToFile` writes it to `.napkin/snapshots/` instead, for agents that can't see images) |
-| `get_elements` | Elements as compact JSON: ids, types, positions, text, connections |
-| `get_graph` | The diagram as nodes and edges, and as Mermaid |
-| `add_elements` | Draw boxes, ellipses, diamonds, text, arrows and lines (optionally as a proposal) |
-| `update_elements` | Move, resize, relabel, restyle, or accept a proposal |
-| `delete_elements` | Delete by ids, area, type, author or selection |
-| `replace_elements` | Delete and add in one undoable step (used to tidy) |
+| Tool               | What it does                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_boards`      | Boards in this project, with element and viewer counts                                                                                              |
+| `get_snapshot`     | A PNG of the board, the part on screen, or the selection (`saveToFile` writes it to `.napkin/snapshots/` instead, for agents that can't see images) |
+| `get_elements`     | Elements as compact JSON: ids, types, positions, text, connections                                                                                  |
+| `get_graph`        | The diagram as nodes and edges, and as Mermaid                                                                                                      |
+| `add_elements`     | Draw boxes, ellipses, diamonds, text, arrows and lines (optionally as a proposal)                                                                   |
+| `update_elements`  | Move, resize, relabel, restyle, or accept a proposal                                                                                                |
+| `delete_elements`  | Delete by ids, area, type, author or selection                                                                                                      |
+| `replace_elements` | Delete and add in one undoable step (used to tidy)                                                                                                  |
 
 Arrows can point at an element by id, at something added in the same call, or at a label
 ("the box that says API"). They attach to the shape, so they follow it when you drag it.

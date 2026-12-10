@@ -68,10 +68,7 @@ function subsample<T>(items: readonly T[], max: number): T[] {
  * tolerance = max(1, 1% of the bbox diagonal), then evenly subsampled to
  * maxPoints. "full": all points, no cap.
  */
-export function compactElements(
-  elements: readonly BoardElement[],
-  options: CompactOptions = {},
-): CompactElement[] {
+export function compactElements(elements: readonly BoardElement[], options: CompactOptions = {}): CompactElement[] {
   const detail = options.points ?? "simplified";
   const maxPoints = options.maxPoints ?? DEFAULT_MAX_POINTS;
   const live = elements.filter((e) => !e.isDeleted);

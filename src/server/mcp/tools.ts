@@ -232,7 +232,10 @@ export async function saveSnapshot(dir: string, board: string, base64: string): 
     }
   }
   // Best effort: a snapshot that was saved is reported even if tidying up older ones fails.
-  const old = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(".png")).sort(bySnapshotTime).slice(0, -KEEP_SNAPSHOT_FILES);
+  const old = (await readdir(dir).catch(() => []))
+    .filter((f) => f.endsWith(".png"))
+    .sort(bySnapshotTime)
+    .slice(0, -KEEP_SNAPSHOT_FILES);
   await Promise.all(old.map((f) => rm(join(dir, f), { force: true }).catch(() => undefined)));
   return file;
 }
@@ -249,7 +252,12 @@ type Picked = { elements: BoardElement[]; whole: boolean } | { error: string };
  * The live elements a region covers; `whole` when no filter was given. Reads
  * take what overlaps `bbox`; deletes only what lies entirely inside it.
  */
-export function pickRegion(ctx: ToolContext, board: Board, region: Region, bbox: "overlapping" | "inside" = "overlapping"): Picked {
+export function pickRegion(
+  ctx: ToolContext,
+  board: Board,
+  region: Region,
+  bbox: "overlapping" | "inside" = "overlapping",
+): Picked {
   let elements = board.liveElements();
   let whole = true;
   const scope = region.scope ?? "all";
@@ -274,7 +282,9 @@ export function pickRegion(ctx: ToolContext, board: Board, region: Region, bbox:
     const box = region.bbox;
     if (bbox === "inside") {
       // A label comes only with its shape: a bbox around the middle of a big box must not strip its label.
-      const inside = new Set(elements.filter((e) => containerOf(e) === null && containsBox(box, elementBBox(e))).map((e) => e.id));
+      const inside = new Set(
+        elements.filter((e) => containerOf(e) === null && containsBox(box, elementBBox(e))).map((e) => e.id),
+      );
       elements = elements.filter((e) => inside.has(containerOf(e) ?? e.id));
     } else {
       elements = elements.filter((e) => intersects(elementBBox(e), box));

@@ -96,7 +96,9 @@ const styleSchema = strict(
       .optional(),
     strokeStyle: z.enum(["solid", "dashed", "dotted"]).optional(),
     roughness: z
-      .union([z.literal(0), z.literal(1), z.literal(2)], { error: "roughness is 0 (clean), 1 (sketchy) or 2 (very sketchy)." })
+      .union([z.literal(0), z.literal(1), z.literal(2)], {
+        error: "roughness is 0 (clean), 1 (sketchy) or 2 (very sketchy).",
+      })
       .optional(),
     opacity: z.number().int().min(0).max(100).optional(),
     fontSize: z.number().min(8).max(120).optional().describe("Default 20."),
@@ -155,7 +157,11 @@ export const itemSchema = z.discriminatedUnion(
         ref: itemRef,
         from: endSchema,
         to: endSchema,
-        via: z.array(z.tuple([coord, coord])).max(50).optional().describe("Board points to pass through."),
+        via: z
+          .array(z.tuple([coord, coord]))
+          .max(50)
+          .optional()
+          .describe("Board points to pass through."),
         label: textSchema.optional().describe("Arrows only."),
         style: styleSchema.optional(),
       },
@@ -175,7 +181,9 @@ export const updateSchema = strict(
     dy: coord.optional().describe("Move down by this much (instead of y)."),
     width: z.number().positive().max(10_000).optional(),
     height: z.number().positive().max(10_000).optional(),
-    label: textSchema.optional().describe('New label of a shape or arrow, or new content of a text; "" removes a label.'),
+    label: textSchema
+      .optional()
+      .describe('New label of a shape or arrow, or new content of a text; "" removes a label.'),
     text: textSchema.optional().describe("Same as label."),
     style: styleSchema.optional(),
     accept: z.literal(true).optional().describe("Turn a proposal into a normal element."),
@@ -239,7 +247,13 @@ export function planReplace(
       "The delete filters matched no elements, so nothing was changed. Check the ids or bbox with get_elements, or use add_elements to only add.",
     );
   }
-  const create = planCreate(view, withLabels(view.elements, deleteIds), elements, { op: "replace", proposal: false }, options);
+  const create = planCreate(
+    view,
+    withLabels(view.elements, deleteIds),
+    elements,
+    { op: "replace", proposal: false },
+    options,
+  );
   const toast = `An agent tidied ${count(deleteIds.length, "stroke")} into ${count(create.elements.length, "element")}`;
   return { params: { create: create.elements, update: [], delete: [...deleteIds], toast }, refs: create.refs };
 }
@@ -286,10 +300,14 @@ function planOneUpdate(el: BoardElement, u: AgentUpdate): ElementUpdate {
     throw new Error(`${el.id} is a text, which is sized by its content: change style.fontSize instead.`);
   }
   if (resizes && LINEAR.has(el.type)) {
-    throw new Error(`${el.id} is ${article(el.type)}, which can't be resized: move it, or delete it and draw a new one.`);
+    throw new Error(
+      `${el.id} is ${article(el.type)}, which can't be resized: move it, or delete it and draw a new one.`,
+    );
   }
   if (newText !== undefined && !LABELLED.has(el.type)) {
-    throw new Error(`${el.id} is ${article(el.type)}, which has no text. Labels go on rectangles, ellipses, diamonds and arrows.`);
+    throw new Error(
+      `${el.id} is ${article(el.type)}, which has no text. Labels go on rectangles, ellipses, diamonds and arrows.`,
+    );
   }
   if (newText === "" && el.type === "text") throw new Error(`To remove text ${el.id}, delete it with delete_elements.`);
   if (accept && !isProposal(el)) throw new Error(`${el.id} is not a proposal, so there is nothing to accept.`);
@@ -337,7 +355,9 @@ export function selectDeletions(picked: readonly BoardElement[], filter: DeleteF
     (e) => (!filter.types || filter.types.includes(e.type)) && (!filter.author || authorOf(e) === filter.author),
   );
   const ids = new Set(chosen.map((e) => e.id));
-  return chosen.filter((e) => !(e.type === "text" && e.containerId !== null && ids.has(e.containerId))).map((e) => e.id);
+  return chosen
+    .filter((e) => !(e.type === "text" && e.containerId !== null && ids.has(e.containerId)))
+    .map((e) => e.id);
 }
 
 /** delete_elements: the ids a region and filters selected (see selectDeletions). */
@@ -381,7 +401,12 @@ function planCreate(
 ): { elements: NewElement[]; refs: Map<string, string> } {
   if (items.length === 0) throw new Error("Give at least one element to draw.");
   const newId = options.newId ?? defaultId;
-  const meta: NapkinMeta = { author: "agent", op: how.op, at: options.now ?? Date.now(), ...(how.proposal ? { proposal: true } : {}) };
+  const meta: NapkinMeta = {
+    author: "agent",
+    op: how.op,
+    at: options.now ?? Date.now(),
+    ...(how.proposal ? { proposal: true } : {}),
+  };
   const strokeColor = how.op === "add" ? AGENT_COLOR : DEFAULT_COLOR;
 
   // Ids first, so items can refer to items later in the list.
@@ -403,7 +428,8 @@ function planCreate(
     const where = `Item ${describeItem(item, i)}`;
     const style = { strokeColor, ...toStyle(item.style ?? {}) };
     if (item.type === "arrow" || item.type === "line") {
-      if (item.type === "line" && item.label) throw new Error(`${where}: lines can't carry a label; use an arrow, or add a text item.`);
+      if (item.type === "line" && item.label)
+        throw new Error(`${where}: lines can't carry a label; use an arrow, or add a text item.`);
       const start = resolver.end(item.from, `${where} from`);
       const end = resolver.end(item.to, `${where} to`);
       if ("id" in start && "id" in end && start.id === end.id) {
@@ -494,7 +520,9 @@ class Resolver {
     if (t.kind === "element") return { id: t.element.id };
     const item = this.items[t.index]!;
     if (item.type === "arrow" || item.type === "line") {
-      throw new Error(`${where}: "${item.ref}" is ${article(item.type)}; arrows connect shapes and text, not other arrows.`);
+      throw new Error(
+        `${where}: "${item.ref}" is ${article(item.type)}; arrows connect shapes and text, not other arrows.`,
+      );
     }
     return { id: this.ids[t.index]! };
   }
@@ -507,7 +535,8 @@ class Resolver {
     const shapes = onBoard.filter((m) => m.element.type !== "text");
     onBoard = onBoard.filter((m) => m.element.type !== "text" || !shapes.some((s) => centreInside(m.box, s.box)));
     const inCall = this.items.flatMap((item, index) => {
-      const label = item.type === "text" ? item.text : item.type === "arrow" || item.type === "line" ? undefined : item.label;
+      const label =
+        item.type === "text" ? item.text : item.type === "arrow" || item.type === "line" ? undefined : item.label;
       return label !== undefined && normalize(label) === key ? [index] : [];
     });
 
@@ -521,7 +550,9 @@ class Resolver {
         ...onBoard.map((m) => `${m.element.type} ${m.element.id} at [${roundBBox(m.box).join(",")}]`),
         ...inCall.map((i) => `item ${describeItem(this.items[i]!, i)} of this call`),
       ].join("; ");
-      throw new Error(`${where}: {text: "${wanted}"} matches ${matches.length} elements: ${list}. Use {id} or {ref} instead.`);
+      throw new Error(
+        `${where}: {text: "${wanted}"} matches ${matches.length} elements: ${list}. Use {id} or {ref} instead.`,
+      );
     }
     if (this.gone.some((e) => normalize((e as { text?: string }).text ?? "") === key)) {
       throw deletedError(where, `"${wanted}"`);
@@ -615,7 +646,9 @@ export function estimateSize(item: Placeable): Size {
   const maxText = 320 - 40;
   const longest = Math.max(...lines.map((l) => l.length)) * charWidth;
   const rows =
-    longest > maxText ? lines.reduce((n, l) => n + Math.max(1, Math.ceil((l.length * charWidth) / maxText)), 0) : lines.length;
+    longest > maxText
+      ? lines.reduce((n, l) => n + Math.max(1, Math.ceil((l.length * charWidth) / maxText)), 0)
+      : lines.length;
   const scale = SHAPE_SCALE[item.type];
   return {
     width: item.width ?? Math.ceil(Math.min(320, Math.max(120, longest + 40)) * scale),
@@ -671,7 +704,8 @@ class Placer {
       if (!withinReach(box)) continue; // a stray element far out (or broken) must not steer placement
       boxes.push(box);
       // Frames hold things; placing into one is fine.
-      if (e.type !== "frame") this.obstacles.add({ id: e.id, box, ...(LINEAR.has(e.type) ? { path: absolutePoints(e) } : {}), own: false });
+      if (e.type !== "frame")
+        this.obstacles.add({ id: e.id, box, ...(LINEAR.has(e.type) ? { path: absolutePoints(e) } : {}), own: false });
     }
     this.content = unionBBox(boxes);
   }
@@ -681,7 +715,9 @@ class Placer {
     if (done) return done;
     const item = this.items[i] as Placeable;
     if (this.placing.has(i)) {
-      throw new Error(`Item ${describeItem(item, i)} is placed near itself through other items; give one of them x and y.`);
+      throw new Error(
+        `Item ${describeItem(item, i)} is placed near itself through other items; give one of them x and y.`,
+      );
     }
     this.placing.add(i);
     const size = estimateSize(item);
@@ -722,16 +758,29 @@ class Placer {
     }
     // The target, what encloses it (a frame, a big outline) and what it holds (its label) never push the new shape away.
     const ignore = new Set([targetId]);
-    for (const o of this.obstacles.around(t)) if (!o.own && (containsBox(o.box, t) || containsBox(t, o.box))) ignore.add(o.id);
+    for (const o of this.obstacles.around(t))
+      if (!o.own && (containsBox(o.box, t) || containsBox(t, o.box))) ignore.add(o.id);
 
     const gap = near.gap ?? DEFAULT_GAP;
     const cx = t.x + t.width / 2 - size.width / 2;
     const cy = t.y + t.height / 2 - size.height / 2;
     const [start, step] = {
-      right: [{ x: t.x + t.width + gap, y: cy }, { x: size.width + gap, y: 0 }],
-      left: [{ x: t.x - gap - size.width, y: cy }, { x: -(size.width + gap), y: 0 }],
-      above: [{ x: cx, y: t.y - gap - size.height }, { x: 0, y: -(size.height + gap) }],
-      below: [{ x: cx, y: t.y + t.height + gap }, { x: 0, y: size.height + gap }],
+      right: [
+        { x: t.x + t.width + gap, y: cy },
+        { x: size.width + gap, y: 0 },
+      ],
+      left: [
+        { x: t.x - gap - size.width, y: cy },
+        { x: -(size.width + gap), y: 0 },
+      ],
+      above: [
+        { x: cx, y: t.y - gap - size.height },
+        { x: 0, y: -(size.height + gap) },
+      ],
+      below: [
+        { x: cx, y: t.y + t.height + gap },
+        { x: 0, y: size.height + gap },
+      ],
     }[near.side ?? "right"] as [Point, Point];
     return this.firstFree((n) => ({ x: start.x + n * step.x, y: start.y + n * step.y }), size, ignore);
   }
@@ -742,7 +791,9 @@ class Placer {
    */
   private auto(size: Size): Point {
     const v = this.viewport;
-    const anchor = v ? { x: v.x + v.width / 2 - size.width / 2, y: v.y + v.height / 2 - size.height / 2 } : this.rightOfContent();
+    const anchor = v
+      ? { x: v.x + v.width / 2 - size.width / 2, y: v.y + v.height / 2 - size.height / 2 }
+      : this.rightOfContent();
     return this.firstFree(rows(anchor, size), size, new Set());
   }
 

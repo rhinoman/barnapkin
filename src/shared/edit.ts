@@ -72,8 +72,26 @@ export const ARROW_GAP = 6;
 /** How proposals look until accepted. */
 const PROPOSAL_OPACITY = 60;
 
-const BINDABLE = new Set(["rectangle", "ellipse", "diamond", "text", "image", "frame", "magicframe", "iframe", "embeddable"]);
-const SHAPE_STYLE = ["strokeColor", "backgroundColor", "fillStyle", "strokeWidth", "strokeStyle", "roughness", "opacity"] as const;
+const BINDABLE = new Set([
+  "rectangle",
+  "ellipse",
+  "diamond",
+  "text",
+  "image",
+  "frame",
+  "magicframe",
+  "iframe",
+  "embeddable",
+]);
+const SHAPE_STYLE = [
+  "strokeColor",
+  "backgroundColor",
+  "fillStyle",
+  "strokeWidth",
+  "strokeStyle",
+  "roughness",
+  "opacity",
+] as const;
 const TEXT_STYLE = [...SHAPE_STYLE, "fontSize", "fontFamily"] as const;
 const LABEL_STYLE = ["strokeColor", "opacity", "fontSize", "fontFamily"] as const;
 const MEASURED_FIELDS = ["text", "originalText", "height", "lineHeight", "fontSize", "fontFamily"] as const;
@@ -339,7 +357,12 @@ class Edit {
    */
   private setTextContent(target: El, fields: Record<string, unknown>, measuredWidth: number): void {
     const width = target.autoResize === false ? target.width : measuredWidth;
-    const shift = target.textAlign === "center" ? (target.width - width) / 2 : target.textAlign === "right" ? target.width - width : 0;
+    const shift =
+      target.textAlign === "center"
+        ? (target.width - width) / 2
+        : target.textAlign === "right"
+          ? target.width - width
+          : 0;
     const x = target.x + shift;
     if (x !== target.x || width !== target.width || fields.height !== target.height) this.reshape(target.id);
     this.draft.assign(target, { ...fields, width, x });
@@ -376,7 +399,7 @@ class Edit {
     // The planner checked every target, but the user may have deleted one since.
     // Repeat until stable: an arrow may point at another arrow that was left out.
     let kept = [...items];
-    for (let before = -1; before !== kept.length; ) {
+    for (let before = -1; before !== kept.length;) {
       before = kept.length;
       const ids = new Set(kept.map((item) => item.id));
       const exists = (end: LinkEnd) => !("id" in end) || ids.has(end.id) || draft.live(end.id) !== undefined;
@@ -385,7 +408,12 @@ class Edit {
     for (const item of items) if (!kept.includes(item)) this.missing.push(item.id);
 
     const converted = new Map(this.input.created.map((e) => [e.id, el(e)]));
-    const labelFor = new Map(this.input.created.map(el).filter((e) => e.containerId).map((e) => [e.containerId!, e]));
+    const labelFor = new Map(
+      this.input.created
+        .map(el)
+        .filter((e) => e.containerId)
+        .map((e) => [e.containerId!, e]),
+    );
     const toAdd: El[] = [];
     for (const item of kept) {
       const shape = converted.get(item.id);
@@ -414,7 +442,10 @@ class Edit {
     this.setPath(item.id, [first, ...via, last]);
 
     if (item.type !== "arrow") return; // lines don't bind in Excalidraw 0.18
-    for (const [target, side] of [[start, "startBinding"], [end, "endBinding"]] as const) {
+    for (const [target, side] of [
+      [start, "startBinding"],
+      [end, "endBinding"],
+    ] as const) {
       // The text being typed in can't list the arrow, so that end stays unbound.
       if (!isElement(target) || !isBindable(target) || target.id === draft.frozen) continue;
       draft.edit(item.id)[side] = { elementId: target.id, focus: 0, gap: ARROW_GAP } satisfies Binding;
@@ -433,7 +464,8 @@ class Edit {
         this.followElbow(e, bound);
         continue;
       }
-      if (bound.some((b) => this.moved.has(b.elementId)) || (bound.length > 0 && this.moved.has(e.id))) this.reroute(e.id);
+      if (bound.some((b) => this.moved.has(b.elementId)) || (bound.length > 0 && this.moved.has(e.id)))
+        this.reroute(e.id);
     }
   }
 
@@ -510,7 +542,11 @@ class Edit {
  * `editing`: those of that text and its container, and moves of a frame that
  * holds either (which would move the text under the user's cursor).
  */
-export function blockedIds(scene: readonly BoardElement[], params: ApplyParams, editing: string | null | undefined): string[] {
+export function blockedIds(
+  scene: readonly BoardElement[],
+  params: ApplyParams,
+  editing: string | null | undefined,
+): string[] {
   const text = scene.find((e) => e.id === editing && !e.isDeleted);
   if (!text) return [];
   const containerId = el(text).containerId;

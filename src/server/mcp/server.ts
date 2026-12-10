@@ -48,19 +48,25 @@ const deleteFilters = {
   scope: z
     .enum(["all", "viewport", "selection"])
     .optional()
-    .describe('What the user\'s window shows (viewport), what the user has selected (selection), or "all" to clear the whole board.'),
+    .describe(
+      'What the user\'s window shows (viewport), what the user has selected (selection), or "all" to clear the whole board.',
+    ),
   bbox: region.bbox.describe("Only elements entirely inside this scene rectangle."),
   types: z.array(z.string()).optional().describe('Only these element types, e.g. ["freedraw"].'),
   author: z.enum(["user", "agent"]).optional().describe("Only elements drawn by the user, or by an agent."),
 };
-const types = z.array(z.string()).optional().describe('Only these element types, e.g. ["freedraw"] or ["rectangle","arrow"].');
+const types = z
+  .array(z.string())
+  .optional()
+  .describe('Only these element types, e.g. ["freedraw"] or ["rectangle","arrow"].');
 const author = z.enum(["user", "agent"]).optional().describe("Only elements drawn by the user, or by an agent.");
 const elements = z.array(itemSchema).min(1).max(500);
 const proposal = z
   .boolean()
   .optional()
   .describe("Draw the new elements dashed and faded, as a suggestion the user can accept or reject.");
-const DRAW_HINT = "Needs the board open in a browser; an answer lists ids under busy that the user was editing and were left alone.";
+const DRAW_HINT =
+  "Needs the board open in a browser; an answer lists ids under busy that the user was editing and were left alone.";
 
 export function createNapkinMcpServer(ctx: ToolContext): McpServer {
   const server = new McpServer({ name: "barnapkin", version: VERSION }, { instructions: INSTRUCTIONS });
@@ -91,7 +97,9 @@ export function createNapkinMcpServer(ctx: ToolContext): McpServer {
           .min(256)
           .max(4096)
           .optional()
-          .describe(`Longest image side in pixels (default ${DEFAULT_SNAPSHOT_SIZE}; smaller drawings are not enlarged).`),
+          .describe(
+            `Longest image side in pixels (default ${DEFAULT_SNAPSHOT_SIZE}; smaller drawings are not enlarged).`,
+          ),
         labels: z.boolean().optional().describe("Tag each element with a number and return the number → id legend."),
         saveToFile: z
           .boolean()
@@ -163,7 +171,7 @@ export function createNapkinMcpServer(ctx: ToolContext): McpServer {
     {
       title: "Change elements",
       description:
-        'Change existing elements as one undoable step: move (x/y, or dx/dy relative to where it is), resize, relabel (label; "" removes it), restyle, or accept a proposal (accept:true, proposals only). Labels, attached arrows and a frame\'s contents follow a move. Lines, pen strokes and unattached arrows can be moved but not resized; an attached arrow follows its shapes, so move those instead. Text is sized by its content: change style.fontSize rather than width/height. A label\'s id stands for its shape. ' +
+        "Change existing elements as one undoable step: move (x/y, or dx/dy relative to where it is), resize, relabel (label; \"\" removes it), restyle, or accept a proposal (accept:true, proposals only). Labels, attached arrows and a frame's contents follow a move. Lines, pen strokes and unattached arrows can be moved but not resized; an attached arrow follows its shapes, so move those instead. Text is sized by its content: change style.fontSize rather than width/height. A label's id stands for its shape. " +
         DRAW_HINT,
       inputSchema: strict("update_elements", { board, updates: z.array(updateSchema).min(1).max(500) }),
       annotations: WRITE,
@@ -206,7 +214,8 @@ export function createNapkinMcpServer(ctx: ToolContext): McpServer {
     "tidy",
     {
       title: "Tidy the sketch",
-      description: "Turn the pen strokes of a sketched diagram into clean shapes, labels and arrows, as one undoable step.",
+      description:
+        "Turn the pen strokes of a sketched diagram into clean shapes, labels and arrows, as one undoable step.",
       argsSchema: z.object({
         scope: z.string().optional().describe("all (default), viewport (what the user's window shows) or selection."),
       }),

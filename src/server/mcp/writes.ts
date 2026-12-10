@@ -177,7 +177,9 @@ async function apply(
   } catch (err) {
     if (err instanceof RequestCancelledError) return error(CANCELLED);
     if (err instanceof NoBrowserError) {
-      return error(`Drawing needs the board open in a browser. Ask the user to open ${ctx.boardUrl(board.name)} and then retry.`);
+      return error(
+        `Drawing needs the board open in a browser. Ask the user to open ${ctx.boardUrl(board.name)} and then retry.`,
+      );
     }
     if (err instanceof RpcTimeoutError) {
       return error(

@@ -61,18 +61,63 @@ async function openBoard(board = "main"): Promise<Page> {
 
 /** Two labelled boxes joined by an arrow, as Excalidraw would save them. */
 function diagram(): BoardElement[] {
-  const base = { angle: 0, version: 1, versionNonce: 1, isDeleted: false, strokeColor: "#1e1e1e", strokeStyle: "solid" };
+  const base = {
+    angle: 0,
+    version: 1,
+    versionNonce: 1,
+    isDeleted: false,
+    strokeColor: "#1e1e1e",
+    strokeStyle: "solid",
+  };
   const box = (id: string, x: number, label: string) => [
-    { ...base, id, type: "rectangle", x, y: 100, width: 160, height: 80, boundElements: [{ id: `${id}-label`, type: "text" }, { id: "flow", type: "arrow" }] },
-    { ...base, id: `${id}-label`, type: "text", x: x + 40, y: 128, width: 80, height: 25, text: label, originalText: label, fontSize: 20, containerId: id, textAlign: "center", verticalAlign: "middle" },
+    {
+      ...base,
+      id,
+      type: "rectangle",
+      x,
+      y: 100,
+      width: 160,
+      height: 80,
+      boundElements: [
+        { id: `${id}-label`, type: "text" },
+        { id: "flow", type: "arrow" },
+      ],
+    },
+    {
+      ...base,
+      id: `${id}-label`,
+      type: "text",
+      x: x + 40,
+      y: 128,
+      width: 80,
+      height: 25,
+      text: label,
+      originalText: label,
+      fontSize: 20,
+      containerId: id,
+      textAlign: "center",
+      verticalAlign: "middle",
+    },
   ];
   return [
     ...box("api", 100, "API"),
     ...box("db", 500, "Database"),
     {
-      ...base, id: "flow", type: "arrow", x: 261, y: 140, width: 238, height: 0, points: [[0, 0], [238, 0]],
-      startBinding: { elementId: "api", focus: 0, gap: 1 }, endBinding: { elementId: "db", focus: 0, gap: 1 },
-      startArrowhead: null, endArrowhead: "arrow",
+      ...base,
+      id: "flow",
+      type: "arrow",
+      x: 261,
+      y: 140,
+      width: 238,
+      height: 0,
+      points: [
+        [0, 0],
+        [238, 0],
+      ],
+      startBinding: { elementId: "api", focus: 0, gap: 1 },
+      endBinding: { elementId: "db", focus: 0, gap: 1 },
+      startArrowhead: null,
+      endArrowhead: "arrow",
     },
   ] as unknown as BoardElement[];
 }
@@ -119,7 +164,10 @@ describe("MCP reads with the board open", () => {
     const saved = await call("get_snapshot", { saveToFile: true });
     expect(saved.content).toHaveLength(1);
     const savedMeta = JSON.parse(saved.content[0]!.text!);
-    expect(pngSize((await readFile(savedMeta.file)).toString("base64"))).toEqual({ width: meta.width, height: meta.height });
+    expect(pngSize((await readFile(savedMeta.file)).toString("base64"))).toEqual({
+      width: meta.width,
+      height: meta.height,
+    });
 
     // The scene itself never gets the tags.
     const sceneIds = await pages[0]!.evaluate(() =>
@@ -131,7 +179,14 @@ describe("MCP reads with the board open", () => {
   });
 
   it("reports the exact area a snapshot covers when the board has a frame", async () => {
-    const base = { angle: 0, version: 1, versionNonce: 1, isDeleted: false, strokeColor: "#1e1e1e", strokeStyle: "solid" };
+    const base = {
+      angle: 0,
+      version: 1,
+      versionNonce: 1,
+      isDeleted: false,
+      strokeColor: "#1e1e1e",
+      strokeStyle: "solid",
+    };
     (await daemon.store.open("main")).apply([
       { ...base, id: "frame", type: "frame", x: 0, y: 0, width: 400, height: 300, name: "Backend", frameId: null },
       // Reaches past the frame's right edge; the exporter clips it to the frame.
@@ -157,7 +212,7 @@ describe("MCP reads with the board open", () => {
       }),
     );
     let ids: string[] = [];
-    for (const start = Date.now(); Date.now() - start < 5000 && ids.length < 2; ) {
+    for (const start = Date.now(); Date.now() - start < 5000 && ids.length < 2;) {
       const r = await call("get_elements", { scope: "selection", points: "none" });
       if (!r.isError) ids = (JSON.parse(r.content[0]!.text!).elements as { id: string }[]).map((e) => e.id);
       await new Promise((r) => setTimeout(r, 100));
@@ -178,7 +233,7 @@ describe("MCP reads with the board open", () => {
       }),
     );
     let selected: { count: number; elements: { id: string }[]; viewport: unknown } | undefined;
-    for (const start = Date.now(); Date.now() - start < 5000; ) {
+    for (const start = Date.now(); Date.now() - start < 5000;) {
       const r = await call("get_elements", { scope: "selection", points: "none" });
       if (!r.isError) {
         selected = JSON.parse(r.content[0]!.text!);
@@ -196,7 +251,15 @@ describe("MCP reads with the board open", () => {
 
 // --- Writes -----------------------------------------------------------------
 
-type Compact = { id: string; type: string; bbox: number[]; label?: string; start?: string; end?: string; author: string };
+type Compact = {
+  id: string;
+  type: string;
+  bbox: number[];
+  label?: string;
+  start?: string;
+  end?: string;
+  author: string;
+};
 
 async function elements(args: Record<string, unknown> = {}): Promise<Compact[]> {
   return JSON.parse((await call("get_elements", { points: "none", ...args })).content[0]!.text!).elements;
@@ -213,7 +276,7 @@ function sceneOf(page: Page): Promise<Record<string, unknown>[]> {
 
 async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, ms = 5000): Promise<T> {
   let value = await read();
-  for (const start = Date.now(); !done(value) && Date.now() - start < ms; ) {
+  for (const start = Date.now(); !done(value) && Date.now() - start < ms;) {
     await new Promise((r) => setTimeout(r, 100));
     value = await read();
   }
@@ -231,10 +294,30 @@ async function savedIds(): Promise<string[]> {
 
 /** A hand-drawn closed loop around a box area, as the pen would leave it. */
 function stroke(id: string, x: number, y: number, w: number, h: number): BoardElement {
-  const points = [[0, 0], [w, 0], [w, h], [0, h], [1, 1]];
+  const points = [
+    [0, 0],
+    [w, 0],
+    [w, h],
+    [0, h],
+    [1, 1],
+  ];
   return {
-    id, type: "freedraw", x, y, width: w, height: h, angle: 0, points, pressures: [], simulatePressure: true,
-    version: 1, versionNonce: 1, isDeleted: false, strokeColor: "#1e1e1e", strokeStyle: "solid", opacity: 100,
+    id,
+    type: "freedraw",
+    x,
+    y,
+    width: w,
+    height: h,
+    angle: 0,
+    points,
+    pressures: [],
+    simulatePressure: true,
+    version: 1,
+    versionNonce: 1,
+    isDeleted: false,
+    strokeColor: "#1e1e1e",
+    strokeStyle: "solid",
+    opacity: 100,
   } as unknown as BoardElement;
 }
 
@@ -278,12 +361,21 @@ describe("MCP writes with the board open", () => {
 
     // One undo in the user's window removes the whole write, everywhere.
     await page.keyboard.press("ControlOrMeta+z");
-    expect(await waitFor(() => elements(), (e) => e.length === 0)).toEqual([]);
+    expect(
+      await waitFor(
+        () => elements(),
+        (e) => e.length === 0,
+      ),
+    ).toEqual([]);
     expect(await waitFor(savedIds, (s) => s.length === 0)).toEqual([]);
   });
 
   it("tidies pen strokes into shapes with one replace", async () => {
-    (await daemon.store.open("main")).apply([stroke("s1", 0, 0, 160, 80), stroke("s2", 400, 0, 160, 80), stroke("s3", 170, 40, 220, 2)]);
+    (await daemon.store.open("main")).apply([
+      stroke("s1", 0, 0, 160, 80),
+      stroke("s2", 400, 0, 160, 80),
+      stroke("s3", 170, 40, 220, 2),
+    ]);
     const page = await openBoard();
     const tidied = await call("replace_elements", {
       delete: { types: ["freedraw"] },
@@ -304,7 +396,10 @@ describe("MCP writes with the board open", () => {
 
     // One undo brings the strokes back and removes the shapes.
     await page.keyboard.press("ControlOrMeta+z");
-    const undone = await waitFor(() => elements(), (e) => e.every((x) => x.type === "freedraw") && e.length === 3);
+    const undone = await waitFor(
+      () => elements(),
+      (e) => e.every((x) => x.type === "freedraw") && e.length === 3,
+    );
     expect(undone.map((e) => e.id).sort()).toEqual(["s1", "s2", "s3"]);
   });
 
@@ -326,7 +421,12 @@ describe("MCP writes with the board open", () => {
     let byId = new Map((await sceneOf(page)).map((e) => [e.id as string, e]));
     expect(byId.get(id("a"))).toMatchObject({ strokeStyle: "dashed", opacity: 60 });
 
-    const moved = await call("update_elements", { updates: [{ id: id("b"), dy: 200 }, { id: id("a"), accept: true }] });
+    const moved = await call("update_elements", {
+      updates: [
+        { id: id("b"), dy: 200 },
+        { id: id("a"), accept: true },
+      ],
+    });
     expect(moved.isError).toBe(false);
     byId = new Map((await sceneOf(page)).map((e) => [e.id as string, e]));
     expect(byId.get(id("a"))).toMatchObject({ strokeStyle: "solid", opacity: 100 });

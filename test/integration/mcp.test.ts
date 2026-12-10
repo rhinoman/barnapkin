@@ -84,9 +84,26 @@ async function seed(board: string, elements: El[]): Promise<void> {
 
 /** Two bound boxes A -> B with a label on A and an arrow bound to both. */
 const TWO_BOXES: El[] = [
-  { id: "a", x: 0, y: 0, boundElements: [{ id: "ta", type: "text" }, { id: "arr", type: "arrow" }], customData: { napkin: { author: "agent" } } },
+  {
+    id: "a",
+    x: 0,
+    y: 0,
+    boundElements: [
+      { id: "ta", type: "text" },
+      { id: "arr", type: "arrow" },
+    ],
+    customData: { napkin: { author: "agent" } },
+  },
   { id: "ta", type: "text", x: 10, y: 10, width: 40, height: 20, text: "Alpha", containerId: "a" },
-  { id: "b", x: 300, y: 0, boundElements: [{ id: "tb", type: "text" }, { id: "arr", type: "arrow" }] },
+  {
+    id: "b",
+    x: 300,
+    y: 0,
+    boundElements: [
+      { id: "tb", type: "text" },
+      { id: "arr", type: "arrow" },
+    ],
+  },
   { id: "tb", type: "text", x: 310, y: 10, width: 40, height: 20, text: "Beta", containerId: "b" },
   {
     id: "arr",
@@ -95,7 +112,10 @@ const TWO_BOXES: El[] = [
     y: 25,
     width: 200,
     height: 0,
-    points: [[0, 0], [200, 0]],
+    points: [
+      [0, 0],
+      [200, 0],
+    ],
     startBinding: { elementId: "a", focus: 0, gap: 1 },
     endBinding: { elementId: "b", focus: 0, gap: 1 },
     startArrowhead: null,
@@ -136,7 +156,8 @@ async function fakeBrowser(board: string, onRpc?: (msg: RpcMsg, ws: WebSocket) =
       rpcs.push(rpc);
       if (onRpc) {
         const reply = onRpc(rpc, ws);
-        if (reply !== undefined) ws.send(JSON.stringify({ type: "rpc_result", rpcId: msg.rpcId, ...(reply as object) }));
+        if (reply !== undefined)
+          ws.send(JSON.stringify({ type: "rpc_result", rpcId: msg.rpcId, ...(reply as object) }));
       }
     }
   });
@@ -152,7 +173,11 @@ async function fakeBrowser(board: string, onRpc?: (msg: RpcMsg, ws: WebSocket) =
     async presence(p: Partial<Presence> = {}) {
       const full = { focused: true, visible: true, selectedIds: [], viewport: VIEW, ...p };
       ws.send(JSON.stringify({ type: "presence", ...full }));
-      await waitFor(() => daemon.hub.presence(board) !== undefined && JSON.stringify(daemon.hub.presence(board)) === JSON.stringify(full));
+      await waitFor(
+        () =>
+          daemon.hub.presence(board) !== undefined &&
+          JSON.stringify(daemon.hub.presence(board)) === JSON.stringify(full),
+      );
     },
   };
 }
@@ -298,7 +323,13 @@ describe("get_elements", () => {
     const r = parse(await call("get_elements"));
     expect(r.count).toBe(5);
     const byId = Object.fromEntries(r.elements.map((e: { id: string }) => [e.id, e]));
-    expect(byId.a).toMatchObject({ type: "rectangle", bbox: [0, 0, 100, 50], author: "agent", label: "Alpha", boundArrows: ["arr"] });
+    expect(byId.a).toMatchObject({
+      type: "rectangle",
+      bbox: [0, 0, 100, 50],
+      author: "agent",
+      label: "Alpha",
+      boundArrows: ["arr"],
+    });
     expect(byId.b.author).toBe("user");
     expect(byId.b.label).toBe("Beta");
     expect(byId.ta).toMatchObject({ type: "text", text: "Alpha", containerId: "a" });
@@ -332,7 +363,11 @@ describe("get_elements", () => {
       y: 0,
       width: 10,
       height: 10,
-      points: [[0, 0], [5, 5], [10, 10]],
+      points: [
+        [0, 0],
+        [5, 5],
+        [10, 10],
+      ],
     }));
     await seed("main", strokes);
     const seen = new Set<string>();
@@ -357,13 +392,18 @@ describe("get_elements", () => {
 
     expect(ids(parse(await call("get_elements", { ids: ["a"] })))).toEqual(["a", "ta"]);
     // A bbox around box b only (and its text); the arrow spans 100..300 and touches it too.
-    expect(ids(parse(await call("get_elements", { bbox: { x: 320, y: 0, width: 10, height: 10 } })))).toEqual(["b", "tb"]);
+    expect(ids(parse(await call("get_elements", { bbox: { x: 320, y: 0, width: 10, height: 10 } })))).toEqual([
+      "b",
+      "tb",
+    ]);
     expect(ids(parse(await call("get_elements", { types: ["arrow"] })))).toEqual(["arr"]);
     expect(ids(parse(await call("get_elements", { types: ["rectangle", "text"] })))).toEqual(["a", "b", "ta", "tb"]);
     expect(ids(parse(await call("get_elements", { author: "agent" })))).toEqual(["a"]);
     expect(ids(parse(await call("get_elements", { author: "user" })))).toEqual(["arr", "b", "ta", "tb"]);
     // Filters combine with AND.
-    expect(ids(parse(await call("get_elements", { ids: ["a", "b"], types: ["rectangle"], author: "agent" })))).toEqual(["a"]);
+    expect(ids(parse(await call("get_elements", { ids: ["a", "b"], types: ["rectangle"], author: "agent" })))).toEqual([
+      "a",
+    ]);
   });
 
   it("controls point detail", async () => {
@@ -444,7 +484,10 @@ describe("get_graph", () => {
     expect(r.content[0]!.text).toContain("-->");
     const g = parse({ content: [r.content[1]!] });
     expect(g.board).toBe("main");
-    expect(g.nodes.map((n: { id: string; label: string }) => [n.id, n.label])).toEqual([["a", "Alpha"], ["b", "Beta"]]);
+    expect(g.nodes.map((n: { id: string; label: string }) => [n.id, n.label])).toEqual([
+      ["a", "Alpha"],
+      ["b", "Beta"],
+    ]);
     expect(g.edges).toEqual([
       { id: "arr", from: "a", to: "b", label: null, direction: "forward", dashed: false, inferred: false },
     ]);
@@ -462,7 +505,18 @@ describe("get_graph", () => {
   });
 
   it("warns on a board with only freehand strokes", async () => {
-    await seed("main", [{ id: "f", type: "freedraw", width: 50, height: 50, points: [[0, 0], [50, 50]] }]);
+    await seed("main", [
+      {
+        id: "f",
+        type: "freedraw",
+        width: 50,
+        height: 50,
+        points: [
+          [0, 0],
+          [50, 50],
+        ],
+      },
+    ]);
     const both = parse({ content: [(await call("get_graph")).content[1]!] });
     expect(both.nodes).toEqual([]);
     expect(both.warnings.join(" ")).toMatch(/only freehand strokes/);
@@ -484,7 +538,13 @@ describe("get_graph", () => {
 const PNG = "aGVsbG8="; // "hello", passed through opaquely
 const shot = {
   ok: true,
-  result: { data: PNG, width: 100, height: 50, sceneBox: { x: -10.4, y: 0.6, width: 120.5, height: 60 }, legend: { "1": "a", "2": "b" } },
+  result: {
+    data: PNG,
+    width: 100,
+    height: 50,
+    sceneBox: { x: -10.4, y: 0.6, width: 120.5, height: 60 },
+    legend: { "1": "a", "2": "b" },
+  },
 };
 
 describe("get_snapshot", () => {
@@ -643,10 +703,12 @@ function applied(params: ApplyParams, busy: string[] = []): ApplyResult {
 async function drawingBrowser(busy: string[] = []) {
   const b = await fakeBrowser("main", (msg, ws) => {
     if (msg.method !== "apply") return undefined;
-    const shapes = msg.params.create.filter((e) => "x" in e).map((e) => {
-      const [x, y, width, height] = bboxOf(e);
-      return el({ id: e.id, type: e.type, x, y, width, height });
-    });
+    const shapes = msg.params.create
+      .filter((e) => "x" in e)
+      .map((e) => {
+        const [x, y, width, height] = bboxOf(e);
+        return el({ id: e.id, type: e.type, x, y, width, height });
+      });
     if (shapes.length > 0) ws.send(JSON.stringify({ type: "elements", elements: shapes }));
     return { ok: true, result: applied(msg.params, busy) };
   });
@@ -721,7 +783,9 @@ describe("add_elements", () => {
     expect(r.isError).toBe(true);
     expect(r.text).toContain("rectangle takes label, not text");
     expect(b.rpcs).toHaveLength(0);
-    const tools = (await client.listTools()).tools.filter((t) => t.name.endsWith("_elements") && t.name !== "get_elements");
+    const tools = (await client.listTools()).tools.filter(
+      (t) => t.name.endsWith("_elements") && t.name !== "get_elements",
+    );
     for (const t of tools) expect(t.inputSchema).toMatchObject({ additionalProperties: false });
   });
 
@@ -778,7 +842,14 @@ describe("update_elements", () => {
   it("reports elements left alone because the user is editing them", async () => {
     await seed("main", TWO_BOXES);
     await drawingBrowser(["b"]);
-    const out = parse(await call("update_elements", { updates: [{ id: "a", dx: 1 }, { id: "b", label: "x" }] }));
+    const out = parse(
+      await call("update_elements", {
+        updates: [
+          { id: "a", dx: 1 },
+          { id: "b", label: "x" },
+        ],
+      }),
+    );
     expect(out.updated.map((u: { id: string }) => u.id)).toEqual(["a"]);
     expect(out.busy).toEqual(["b"]);
     expect(out.hint).toMatch(/busy were left alone because the user is editing them; retry/);
@@ -817,7 +888,18 @@ describe("delete_elements", () => {
     await seed("main", [
       { id: "svc", x: 0, y: 0, width: 800, height: 600, boundElements: [{ id: "svcL", type: "text" }] },
       { id: "svcL", type: "text", text: "Payments", x: 320, y: 287, width: 160, height: 25, containerId: "svc" },
-      { id: "pen", type: "freedraw", x: 350, y: 250, width: 100, height: 40, points: [[0, 0], [100, 40]] },
+      {
+        id: "pen",
+        type: "freedraw",
+        x: 350,
+        y: 250,
+        width: 100,
+        height: 40,
+        points: [
+          [0, 0],
+          [100, 40],
+        ],
+      },
     ]);
     const b = await drawingBrowser();
     await call("delete_elements", { bbox: { x: 300, y: 240, width: 200, height: 120 } });
@@ -827,8 +909,31 @@ describe("delete_elements", () => {
   it("takes only elements entirely inside bbox", async () => {
     await seed("main", [
       { id: "frame", type: "frame", x: -1000, y: -1000, width: 5000, height: 5000 },
-      { id: "pen", type: "freedraw", x: 2000, y: 2000, width: 60, height: 40, points: [[0, 0], [60, 40]] },
-      { id: "long", type: "freedraw", x: 1500, y: 1500, width: 1000, height: 1000, points: [[0, 0], [1000, 0], [1000, 1000]] },
+      {
+        id: "pen",
+        type: "freedraw",
+        x: 2000,
+        y: 2000,
+        width: 60,
+        height: 40,
+        points: [
+          [0, 0],
+          [60, 40],
+        ],
+      },
+      {
+        id: "long",
+        type: "freedraw",
+        x: 1500,
+        y: 1500,
+        width: 1000,
+        height: 1000,
+        points: [
+          [0, 0],
+          [1000, 0],
+          [1000, 1000],
+        ],
+      },
     ]);
     const b = await drawingBrowser();
     await call("delete_elements", { bbox: { x: 1990, y: 1990, width: 80, height: 60 } });
@@ -859,7 +964,18 @@ describe("replace_elements", () => {
   it("deletes and draws in one apply request", async () => {
     await seed("main", [
       ...TWO_BOXES,
-      { id: "s1", type: "freedraw", x: 0, y: 200, width: 100, height: 60, points: [[0, 0], [100, 60]] },
+      {
+        id: "s1",
+        type: "freedraw",
+        x: 0,
+        y: 200,
+        width: 100,
+        height: 60,
+        points: [
+          [0, 0],
+          [100, 60],
+        ],
+      },
     ]);
     const b = await drawingBrowser();
     const out = parse(
@@ -884,7 +1000,11 @@ describe("replace_elements", () => {
   it("does not take proposal: its deletes are real", async () => {
     await seed("main", TWO_BOXES);
     const b = await drawingBrowser();
-    const r = await call("replace_elements", { delete: { ids: ["a"] }, elements: [{ type: "rectangle" }], proposal: true });
+    const r = await call("replace_elements", {
+      delete: { ids: ["a"] },
+      elements: [{ type: "rectangle" }],
+      proposal: true,
+    });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("proposal");
     expect(b.rpcs).toHaveLength(0);
@@ -917,7 +1037,12 @@ describe("write timing", () => {
   /** A window that answers each apply after `ms` (or never). */
   async function slowBrowser(ms: number | null) {
     const b = await fakeBrowser("main", (msg, ws) => {
-      if (ms !== null) setTimeout(() => ws.send(JSON.stringify({ type: "rpc_result", rpcId: msg.rpcId, ok: true, result: applied(msg.params) })), ms);
+      if (ms !== null)
+        setTimeout(
+          () =>
+            ws.send(JSON.stringify({ type: "rpc_result", rpcId: msg.rpcId, ok: true, result: applied(msg.params) })),
+          ms,
+        );
       return undefined;
     });
     await b.presence();

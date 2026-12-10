@@ -72,13 +72,17 @@ const waitForSynced = (page: Page) => page.locator('[title="synced"]').waitFor({
 /** Live elements in the page's Excalidraw scene, via the ?debug hook. */
 function sceneElements(page: Page) {
   return page.evaluate(() =>
-    (window as unknown as { napkinApi: { getSceneElements(): { id: string; type: string; text?: string }[] } })
-      .napkinApi.getSceneElements()
+    (
+      window as unknown as { napkinApi: { getSceneElements(): { id: string; type: string; text?: string }[] } }
+    ).napkinApi
+      .getSceneElements()
       .map((e) => ({ id: e.id, type: e.type, text: e.text })),
   );
 }
 
-async function savedElements(): Promise<{ id: string; type: string; text?: string; pressures?: number[]; simulatePressure?: boolean }[]> {
+async function savedElements(): Promise<
+  { id: string; type: string; text?: string; pressures?: number[]; simulatePressure?: boolean }[]
+> {
   try {
     return JSON.parse(await readFile(join(dir, ".napkin", "main.excalidraw"), "utf8")).elements;
   } catch {
@@ -115,7 +119,10 @@ describe("web board", () => {
 
     await drawRectangle(a, 300, 250);
     await eventually(savedElements, (els) => expect(els.map((e) => e.type)).toEqual(["rectangle"]));
-    await eventually(() => sceneElements(b), (els) => expect(els.map((e) => e.type)).toEqual(["rectangle"]));
+    await eventually(
+      () => sceneElements(b),
+      (els) => expect(els.map((e) => e.type)).toEqual(["rectangle"]),
+    );
 
     // Text forces Excalidraw to load its fonts from the daemon (a 404 would fail the test).
     await b.keyboard.press("t");
@@ -125,13 +132,19 @@ describe("web board", () => {
     await eventually(savedElements, (els) =>
       expect(els.map((e) => e.text ?? e.type)).toEqual(["rectangle", "hello napkin"]),
     );
-    await eventually(() => sceneElements(a), (els) => expect(els).toHaveLength(2));
+    await eventually(
+      () => sceneElements(a),
+      (els) => expect(els).toHaveLength(2),
+    );
 
     // Deleting in one window removes it everywhere and from the file.
     await a.keyboard.press("ControlOrMeta+a");
     await a.keyboard.press("Delete");
     await eventually(savedElements, (els) => expect(els).toEqual([]));
-    await eventually(() => sceneElements(b), (els) => expect(els).toEqual([]));
+    await eventually(
+      () => sceneElements(b),
+      (els) => expect(els).toEqual([]),
+    );
   });
 
   it("restores the board after a reload and after a daemon restart", async () => {
@@ -177,7 +190,10 @@ describe("web board", () => {
     const a = await openBoard();
     const b = await openBoard();
     await drawRectangle(a, 300, 250);
-    await eventually(() => sceneElements(b), (els) => expect(els).toHaveLength(1));
+    await eventually(
+      () => sceneElements(b),
+      (els) => expect(els).toHaveLength(1),
+    );
 
     // Disconnect both windows and keep B offline (offline emulation only blocks
     // new connections), so only A sees the delete.
@@ -198,7 +214,10 @@ describe("web board", () => {
     // B comes back still holding the rectangle; the daemon's tombstone wins.
     await b.context().setOffline(false);
     await waitForSynced(b);
-    await eventually(() => sceneElements(b), (els) => expect(els).toEqual([]));
+    await eventually(
+      () => sceneElements(b),
+      (els) => expect(els).toEqual([]),
+    );
     await new Promise((r) => setTimeout(r, 300));
     expect(await savedElements()).toEqual([]);
     expect(await sceneElements(a)).toEqual([]);
@@ -212,7 +231,10 @@ describe("web board", () => {
     await a.mouse.click(400, 300);
     await a.keyboard.type("hello");
     await a.keyboard.press("Escape");
-    await eventually(() => sceneElements(b), (els) => expect(els.map((e) => e.text)).toEqual(["hello"]));
+    await eventually(
+      () => sceneElements(b),
+      (els) => expect(els.map((e) => e.text)).toEqual(["hello"]),
+    );
 
     // A starts editing the text; meanwhile B recolours it.
     await a.keyboard.press("v");
@@ -221,9 +243,11 @@ describe("web board", () => {
     await new Promise((r) => setTimeout(r, 500));
     await b.evaluate(() => {
       const api = (window as any).napkinApi;
-      const els = api.getSceneElementsIncludingDeleted().map((e: any) =>
-        e.type === "text" ? { ...e, strokeColor: "#e03131", version: e.version + 1, versionNonce: 12345 } : e,
-      );
+      const els = api
+        .getSceneElementsIncludingDeleted()
+        .map((e: any) =>
+          e.type === "text" ? { ...e, strokeColor: "#e03131", version: e.version + 1, versionNonce: 12345 } : e,
+        );
       api.updateScene({ elements: els, captureUpdate: "IMMEDIATELY" });
     });
     await eventually(savedElements, (els) => expect(els[0]).toMatchObject({ strokeColor: "#e03131" }));
@@ -231,8 +255,13 @@ describe("web board", () => {
     // When A stops editing (without typing) it picks up B's colour.
     await a.keyboard.press("Escape");
     const textColor = (page: Page) =>
-      page.evaluate(() => (window as any).napkinApi.getSceneElements().find((e: any) => e.type === "text")?.strokeColor);
-    await eventually(() => textColor(a), (color) => expect(color).toBe("#e03131"));
+      page.evaluate(
+        () => (window as any).napkinApi.getSceneElements().find((e: any) => e.type === "text")?.strokeColor,
+      );
+    await eventually(
+      () => textColor(a),
+      (color) => expect(color).toBe("#e03131"),
+    );
 
     // A's later edits to that element still reach the daemon and B.
     await a.mouse.click(1000, 100);
@@ -241,9 +270,14 @@ describe("web board", () => {
     await a.mouse.move(210, 310, { steps: 8 });
     await a.mouse.up();
     const textX = (page: Page) =>
-      page.evaluate(() => Math.round((window as any).napkinApi.getSceneElements().find((e: any) => e.type === "text").x));
+      page.evaluate(() =>
+        Math.round((window as any).napkinApi.getSceneElements().find((e: any) => e.type === "text").x),
+      );
     const movedTo = await textX(a);
-    await eventually(() => textX(b), (x) => expect(x).toBe(movedTo));
+    await eventually(
+      () => textX(b),
+      (x) => expect(x).toBe(movedTo),
+    );
     await eventually(savedElements, (els) => expect(els[0]).toMatchObject({ strokeColor: "#e03131", x: movedTo }));
   });
 
@@ -267,7 +301,10 @@ describe("web board", () => {
 
     await new Promise((r) => setTimeout(r, 500));
     await eventually(savedElements, (els) => expect(els).toEqual([]));
-    await eventually(() => sceneElements(b), (els) => expect(els).toEqual([]));
+    await eventually(
+      () => sceneElements(b),
+      (els) => expect(els).toEqual([]),
+    );
     await a.reload();
     await waitForSynced(a);
     expect(await sceneElements(a)).toEqual([]);
@@ -301,8 +338,10 @@ describe("web board", () => {
     });
     expect((await savedElements())[0]!.simulatePressure).toBe(false);
 
-    const penMode = await page.evaluate(
-      () => (window as unknown as { napkinApi: { getAppState(): { penMode: boolean; penDetected: boolean } } }).napkinApi.getAppState(),
+    const penMode = await page.evaluate(() =>
+      (
+        window as unknown as { napkinApi: { getAppState(): { penMode: boolean; penDetected: boolean } } }
+      ).napkinApi.getAppState(),
     );
     expect(penMode).toMatchObject({ penMode: true, penDetected: true });
   });

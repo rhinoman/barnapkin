@@ -219,7 +219,12 @@ export class Hub {
           this.onElements(client, msg);
           break;
         case "presence":
-          client.presence = { focused: msg.focused, visible: msg.visible, selectedIds: msg.selectedIds, viewport: msg.viewport };
+          client.presence = {
+            focused: msg.focused,
+            visible: msg.visible,
+            selectedIds: msg.selectedIds,
+            viewport: msg.viewport,
+          };
           if (msg.focused) client.focusedAt = Date.now();
           break;
         case "rpc_result":

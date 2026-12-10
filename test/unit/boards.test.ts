@@ -88,7 +88,10 @@ describe("BoardStore", () => {
     const board = await fastStore().open("main");
     expect(board.liveElements()).toEqual([expect.objectContaining({ id: "1", version: 5, width: 42 })]);
     // A window that missed the delete cannot bring element 2 back with an older copy.
-    expect(board.apply([rect("2", 2)])).toEqual({ accepted: [], rejected: [expect.objectContaining({ isDeleted: true })] });
+    expect(board.apply([rect("2", 2)])).toEqual({
+      accepted: [],
+      rejected: [expect.objectContaining({ isDeleted: true })],
+    });
   });
 
   it("keeps only the newest 1000 tombstones, in memory as well as on disk", async () => {
@@ -106,7 +109,13 @@ describe("BoardStore", () => {
 
   it("keeps file order for elements without a fractional index", async () => {
     await mkdir(napkinDir, { recursive: true });
-    const elements = ["z", "a", "m"].map((id) => ({ id, type: "rectangle", version: 1, versionNonce: 1, isDeleted: false }));
+    const elements = ["z", "a", "m"].map((id) => ({
+      id,
+      type: "rectangle",
+      version: 1,
+      versionNonce: 1,
+      isDeleted: false,
+    }));
     await writeFile(join(napkinDir, "old.excalidraw"), JSON.stringify({ type: "excalidraw", version: 2, elements }));
     const board = await fastStore().open("old");
     expect(board.liveElements().map((e) => e.id)).toEqual(["z", "a", "m"]);
@@ -114,7 +123,11 @@ describe("BoardStore", () => {
 
   it("retries a failed save, and flush reports a save that keeps failing", async () => {
     const errors: unknown[] = [];
-    const store = new BoardStore(napkinDir, { saveDebounceMs: 10, saveMaxWaitMs: 50, onSaveError: (_, e) => errors.push(e) });
+    const store = new BoardStore(napkinDir, {
+      saveDebounceMs: 10,
+      saveMaxWaitMs: 50,
+      onSaveError: (_, e) => errors.push(e),
+    });
     const board = await store.open("main");
     board.apply([rect("1", 1)]);
     await store.flushAll();

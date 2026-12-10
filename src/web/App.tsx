@@ -69,7 +69,15 @@ export function App() {
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: STATUS_COLORS[status.status] }} />
           {board}
           {status.status === "error" && status.detail && (
-            <span style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: STATUS_COLORS.error }}>
+            <span
+              style={{
+                maxWidth: 320,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                color: STATUS_COLORS.error,
+              }}
+            >
               {status.detail}
             </span>
           )}
