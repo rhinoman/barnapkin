@@ -1,5 +1,5 @@
 // Drives the daemon's /mcp endpoint with the real MCP SDK client, with fake browsers on /ws.
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -8,6 +8,7 @@ import WebSocket from "ws";
 import { startDaemon, type Daemon } from "../../src/server/http.js";
 import type { ToolContext } from "../../src/server/mcp/tools.js";
 import { addElements } from "../../src/server/mcp/writes.js";
+import { KEEP_SNAPSHOT_FILES } from "../../src/server/mcp/tools.js";
 import {
   PROTOCOL_VERSION,
   type ApplyParams,
@@ -187,6 +188,42 @@ describe("MCP server", () => {
     }
     expect(client.getInstructions()).toContain("get_snapshot");
     expect(client.getInstructions()).toContain("replace_elements");
+  });
+
+  it("offers the tidy and diagram_to_plan prompts", async () => {
+    const { prompts } = await client.listPrompts();
+    expect(prompts.map((p) => p.name).sort()).toEqual(["diagram_to_plan", "tidy"]);
+    expect(client.getInstructions()).toContain("saveToFile");
+  });
+
+  it("tidy walks through replace_elements, for the whole board or a scope", async () => {
+    const r = await client.getPrompt({ name: "tidy", arguments: { scope: "selection" } });
+    const text = (r.messages[0]!.content as { text: string }).text;
+    expect(r.messages[0]!.role).toBe("user");
+    expect(text).toContain("replace_elements");
+    expect(text).toContain("Tidy my pen sketch on what I have selected on the board");
+    expect(text).toContain('using the napkin tools (pass scope: "selection")');
+    for (const args of [undefined, { scope: "" }, { scope: "all" }]) {
+      const plain = await client.getPrompt({ name: "tidy", ...(args ? { arguments: args } : {}) });
+      expect((plain.messages[0]!.content as { text: string }).text).not.toContain("(pass");
+    }
+    const bad = await client.getPrompt({ name: "tidy", arguments: { scope: "everything" } }).catch((e: Error) => e);
+    expect((bad as Error).message).toMatch(/tidy takes all, viewport or selection, not "everything"/);
+  });
+
+  it("diagram_to_plan includes the focused board's diagram as Mermaid and JSON, and the goal", async () => {
+    await seed("sketch", TWO_BOXES);
+    const b = await fakeBrowser("sketch");
+    await b.presence();
+    const r = await client.getPrompt({ name: "diagram_to_plan", arguments: { goal: "refactor main selection" } });
+    const text = (r.messages[0]!.content as { text: string }).text;
+    expect(text).toContain("The goal: refactor main selection");
+    expect(text).toMatch(/flowchart/);
+    expect(text).toContain("Alpha");
+    expect(text).toContain('"board":"sketch"');
+    expect(text).toContain("Don't draw on the board");
+    const bare = await client.getPrompt({ name: "diagram_to_plan" });
+    expect((bare.messages[0]!.content as { text: string }).text).not.toContain("The goal:");
   });
 
   it("rejects an invalid board name", async () => {
@@ -540,6 +577,44 @@ describe("get_snapshot", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toMatch(/No elements match/);
     expect(b.rpcs).toHaveLength(0);
+  });
+
+  it("saveToFile writes the PNG under .napkin/snapshots and answers with its path, not the image", async () => {
+    await seed("main", TWO_BOXES);
+    const b = await fakeBrowser("main", () => shot);
+    await b.presence();
+    const r = await call("get_snapshot", { saveToFile: true, labels: true });
+    expect(r.isError).toBe(false);
+    expect(r.content).toHaveLength(1);
+    expect(r.content[0]!.type).toBe("text");
+    const meta = parse(r);
+    const snapshots = join(dir, ".napkin", "snapshots");
+    expect(meta.file).toMatch(new RegExp(`^${snapshots}/main-\\d{8}-\\d{6}-\\d{3}\\.png$`));
+    expect(meta).toMatchObject({ board: "main", width: 100, height: 50, legend: { "1": "a", "2": "b" } });
+    expect(await readFile(meta.file, "utf8")).toBe("hello");
+    expect(await readFile(join(snapshots, ".gitignore"), "utf8")).toBe("*\n");
+    // The snapshots folder is not a board.
+    expect(parse(await call("list_boards")).boards.map((x: { name: string }) => x.name)).toEqual(["main"]);
+  });
+
+  it("saveToFile keeps only the newest snapshot files, across boards", async () => {
+    await seed("main", TWO_BOXES);
+    const snapshots = join(dir, ".napkin", "snapshots");
+    await mkdir(snapshots, { recursive: true });
+    // Older files of another board, whose name sorts after "main".
+    for (let i = 0; i < 25; i++) {
+      await writeFile(join(snapshots, `zeta-20200101-0000${String(i).padStart(2, "0")}-000.png`), "old");
+    }
+    const b = await fakeBrowser("main", () => shot);
+    await b.presence();
+    const first = parse(await call("get_snapshot", { saveToFile: true })).file;
+    const second = parse(await call("get_snapshot", { saveToFile: true })).file;
+    expect(second).not.toBe(first);
+    const files = (await readdir(snapshots)).filter((f) => f.endsWith(".png"));
+    expect(files).toHaveLength(KEEP_SNAPSHOT_FILES);
+    expect(files).toContain(first.split("/").pop());
+    expect(files).toContain(second.split("/").pop());
+    expect(files).not.toContain("zeta-20200101-000000-000.png");
   });
 
   it("errors with the board URL when no browser opens the board", { timeout: 10_000 }, async () => {

@@ -6,13 +6,16 @@ import { parseArgs } from "node:util";
 import open from "open";
 import { DEFAULT_BOARD } from "../shared/protocol.js";
 import { startDaemon } from "./http.js";
+import { mcpConfigText, mcpUrl } from "./mcp-config.js";
 
 const DEFAULT_PORT = 6275;
 const VITE_DEV_URL = "http://localhost:5173";
 
 const USAGE = `Usage: napkin [options]
+       napkin mcp-config [--port <n>]
 
 Starts the BarNapkin board for the current project. Boards are saved in .napkin/.
+"napkin mcp-config" prints how to connect Claude Code, Codex and opencode.
 
 Options:
   -p, --port <n>   Port to listen on (default ${DEFAULT_PORT})
@@ -23,7 +26,7 @@ Options:
 `;
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
     options: {
       port: { type: "string", short: "p", default: String(DEFAULT_PORT) },
       dir: { type: "string", short: "d", default: process.cwd() },
@@ -32,6 +35,7 @@ async function main(): Promise<void> {
       help: { type: "boolean", short: "h", default: false },
     },
     allowNegative: true,
+    allowPositionals: true,
   });
 
   if (values.help) {
@@ -42,6 +46,14 @@ async function main(): Promise<void> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     fail(`Invalid port "${values.port}".`);
   }
+
+  const [command, ...extra] = positionals;
+  if (command === "mcp-config" && extra.length === 0) {
+    if (port === 0) fail("mcp-config needs the port napkin is running on.");
+    process.stdout.write(mcpConfigText(mcpUrl(port)));
+    return;
+  }
+  if (command !== undefined) fail(`Unknown command "${positionals.join(" ")}". See napkin --help.`);
 
   const projectDir = resolve(values.dir);
   // Built layout: dist/server/cli.js serves dist/web.
@@ -65,7 +77,8 @@ async function main(): Promise<void> {
   const boardUrl = `${values.dev ? VITE_DEV_URL : daemon.url}/?board=${DEFAULT_BOARD}`;
   console.log(`BarNapkin is running for ${projectDir}`);
   console.log(`  Board:  ${boardUrl}`);
-  console.log(`  MCP:    ${daemon.url}/mcp   (Claude Code: claude mcp add --transport http napkin ${daemon.url}/mcp)`);
+  const setup = daemon.port === DEFAULT_PORT ? "napkin mcp-config" : `napkin mcp-config --port ${daemon.port}`;
+  console.log(`  MCP:    ${daemon.url}/mcp   (agent setup: ${setup})`);
   console.log(`  Boards are saved in ${daemon.store.dir}`);
   if (values.open) open(boardUrl).catch(() => console.log("  (Could not open a browser; open the URL above.)"));
 

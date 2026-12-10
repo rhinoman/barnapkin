@@ -9,6 +9,7 @@ import { VERSION } from "../version.js";
 import { itemSchema, strict, updateSchema } from "../plan-ops.js";
 import { DEFAULT_SNAPSHOT_SIZE, getElements, getGraph, getSnapshot, listBoards, type ToolContext } from "./tools.js";
 import { addElements, deleteElements, replaceElements, updateElements } from "./writes.js";
+import { diagramToPlanPrompt, tidyPrompt } from "./prompts.js";
 
 const INSTRUCTIONS = `BarNapkin is a whiteboard the user draws on with a pen while you read it and draw on it.
 - Start with get_snapshot to see the drawing, and get_elements or get_graph for exact ids, text and connections.
@@ -17,7 +18,9 @@ const INSTRUCTIONS = `BarNapkin is a whiteboard the user draws on with a pen whi
 - add_elements, update_elements, delete_elements and replace_elements each make one change the user can undo with Ctrl+Z. They need the board open in a browser. Elements listed under busy in their answer were left alone because the user is editing them: retry those later.
 - When you have an idea for the diagram but the user has not asked you to draw, describe it or offer it with add_elements proposal:true (drawn dashed). When they say "add it", draw it, or accept the proposal with update_elements accept:true.
 - To tidy a sketch: read it with get_snapshot labels:true and get_elements types ["freedraw"], then make one replace_elements call that deletes those strokes and adds clean shapes, labels and arrows (connected by ref) at the same places. Check the result with get_snapshot.
-- Boards are listed by list_boards; tools use the board the user last focused unless you pass \`board\`.`;
+- If you can't see images in tool results, call get_snapshot with saveToFile:true and open the PNG file it names.
+- Boards are listed by list_boards; tools use the board the user last focused unless you pass \`board\`.
+- The prompts tidy and diagram_to_plan walk through tidying a sketch and planning from a diagram.`;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 const WRITE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
@@ -90,6 +93,12 @@ export function createNapkinMcpServer(ctx: ToolContext): McpServer {
           .optional()
           .describe(`Longest image side in pixels (default ${DEFAULT_SNAPSHOT_SIZE}; smaller drawings are not enlarged).`),
         labels: z.boolean().optional().describe("Tag each element with a number and return the number → id legend."),
+        saveToFile: z
+          .boolean()
+          .optional()
+          .describe(
+            "Write the PNG to a file in .napkin/snapshots/ and return its path instead of the image, for agents that can't see images in tool results but can open files.",
+          ),
       }),
       annotations: READ_ONLY,
     },
@@ -190,6 +199,29 @@ export function createNapkinMcpServer(ctx: ToolContext): McpServer {
       annotations: WRITE,
     },
     (args, req) => replaceElements(ctx, args, req.mcpReq.signal),
+  );
+
+  // One plain-string argument each: slash commands pass words by position (see prompts.ts).
+  server.registerPrompt(
+    "tidy",
+    {
+      title: "Tidy the sketch",
+      description: "Turn the pen strokes of a sketched diagram into clean shapes, labels and arrows, as one undoable step.",
+      argsSchema: z.object({
+        scope: z.string().optional().describe("all (default), viewport (what the user's window shows) or selection."),
+      }),
+    },
+    (args) => tidyPrompt(args.scope),
+  );
+
+  server.registerPrompt(
+    "diagram_to_plan",
+    {
+      title: "Plan from the diagram",
+      description: "Read the sketched diagram as a graph (included in the prompt) and write planning notes from it.",
+      argsSchema: z.object({ goal: z.string().max(2000).optional().describe("What to plan for, e.g. a feature.") }),
+    },
+    (args) => diagramToPlanPrompt(ctx, args.goal),
   );
 
   return server;

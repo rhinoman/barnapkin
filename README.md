@@ -26,9 +26,9 @@ agent: [replaces your strokes with clean shapes, in one step you can undo with C
 The board is [Excalidraw](https://excalidraw.com), and boards are saved as ordinary
 `.excalidraw` files, so you can open them on excalidraw.com too.
 
-> **Status:** early, v0.1. Reading and drawing work end to end and are tested. Prompts,
-> `napkin mcp-config` and other polish are still to come. Tested with Claude Code. Codex and
-> opencode should work since everything is standard MCP, but haven't been tried yet.
+> **Status:** early, v0.1. Reading and drawing work end to end and are tested. Tested with
+> Claude Code. Codex and opencode should work since everything is standard MCP, but haven't
+> been tried yet.
 
 ## Requirements
 
@@ -60,7 +60,7 @@ This starts the daemon, opens the board in your browser, and prints:
 ```
 BarNapkin is running for /Users/you/code/my-project
   Board:  http://127.0.0.1:6275/?board=main
-  MCP:    http://127.0.0.1:6275/mcp
+  MCP:    http://127.0.0.1:6275/mcp   (agent setup: napkin mcp-config)
   Boards are saved in /Users/you/code/my-project/.napkin
 ```
 
@@ -69,11 +69,13 @@ Options: `--port <n>` (default 6275), `--dir <dir>` (default: the current direct
 
 Each board is a file, `.napkin/<board>.excalidraw`. Open another board with `?board=<name>`
 (lowercase letters, digits, `-` and `_`). You might want to add `.napkin/` to your `.gitignore`, or
-commit it if the sketches are worth keeping.
+commit it if the sketches are worth keeping. Snapshot files (see `saveToFile` below) go in
+`.napkin/snapshots/`, which ignores itself in git.
 
 ## Connect your agent
 
 The MCP endpoint is `http://127.0.0.1:6275/mcp` (Streamable HTTP, no auth, localhost only).
+`napkin mcp-config` prints these commands (add `--port <n>` if you changed the port).
 
 **Claude Code**
 
@@ -122,12 +124,23 @@ it back, including a whole tidy. A short message on the board says what the agen
 Agent writes wait while you're mid-stroke and never touch text you're typing; the agent is
 told to retry those.
 
+### Prompts
+
+The server also offers two prompts, which Claude Code lists as slash commands:
+
+- `/napkin:tidy`: tidy the sketch. Add `selection` or `viewport` to tidy only what you've
+  selected or what's on screen.
+- `/napkin:diagram_to_plan`: hand the diagram to the agent as Mermaid and JSON, and get
+  planning notes back. Add a goal after the command, or tell the agent in your next message.
+
+Both work on the board you last focused.
+
 ### Tools
 
 | Tool | What it does |
 |---|---|
 | `list_boards` | Boards in this project, with element and viewer counts |
-| `get_snapshot` | A PNG of the board, the part on screen, or the selection |
+| `get_snapshot` | A PNG of the board, the part on screen, or the selection (`saveToFile` writes it to `.napkin/snapshots/` instead, for agents that can't see images) |
 | `get_elements` | Elements as compact JSON: ids, types, positions, text, connections |
 | `get_graph` | The diagram as nodes and edges, and as Mermaid |
 | `add_elements` | Draw boxes, ellipses, diamonds, text, arrows and lines (optionally as a proposal) |

@@ -113,6 +113,12 @@ describe("MCP reads with the board open", () => {
     expect(Object.values(taggedMeta.legend).sort()).toEqual(["api", "db", "flow"]);
     expect(Math.max(taggedMeta.width, taggedMeta.height)).toBe(256);
 
+    // For agents that can't take images: the same PNG, written to a file.
+    const saved = await call("get_snapshot", { saveToFile: true });
+    expect(saved.content).toHaveLength(1);
+    const savedMeta = JSON.parse(saved.content[0]!.text!);
+    expect(pngSize((await readFile(savedMeta.file)).toString("base64"))).toEqual({ width: meta.width, height: meta.height });
+
     // The scene itself never gets the tags.
     const sceneIds = await pages[0]!.evaluate(() =>
       (window as unknown as { napkinApi: { getSceneElements(): { id: string }[] } }).napkinApi

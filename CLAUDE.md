@@ -118,8 +118,10 @@ The loop:
   sync, snapshot rendering, `apply` (runs agent writes as one undo step); own `tsconfig.json`),
   `test/{unit,integration,e2e}`.
 - **MCP:** `http://127.0.0.1:6275/mcp` (stateless Streamable HTTP). Claude Code:
-  `claude mcp add --transport http napkin http://127.0.0.1:6275/mcp`. `get_snapshot` and the
-  write tools need the board open in a browser; the other read tools don't.
+  `claude mcp add --transport http napkin http://127.0.0.1:6275/mcp` (`napkin mcp-config` prints
+  the setup for every agent). `get_snapshot` and the write tools need the board open in a
+  browser; the other read tools don't. Prompts `tidy` and `diagram_to_plan` live in
+  `src/server/mcp/prompts.ts`.
 - **Commands:** `npm run dev` (daemon `--dev` + Vite on :5173), `npm run build`,
   `npm start` (built daemon on :6275), `npm run typecheck`, `npm test` (unit + integration),
   `npm run test:e2e` (builds, then headless Chromium via Playwright).

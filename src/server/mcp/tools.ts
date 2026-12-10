@@ -2,6 +2,8 @@
 // handler is a plain function of its arguments and the daemon's store and hub,
 // so it can be tested without HTTP. Reads come from the daemon's memory; only
 // get_snapshot needs a browser window (to render).
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { compactElements, type PointDetail } from "../../shared/compact.js";
 import { containsBox, elementBBox, intersects, type BBox } from "../../shared/geometry.js";
@@ -144,9 +146,13 @@ export async function getGraph(ctx: ToolContext, args: GetGraphArgs): Promise<Ca
 export interface GetSnapshotArgs extends BoardArgs, Region {
   maxSize?: number;
   labels?: boolean;
+  /** Write the PNG to .napkin/snapshots/ and answer with its path instead of the image. */
+  saveToFile?: boolean;
 }
 
 export const DEFAULT_SNAPSHOT_SIZE = 1568;
+/** How many snapshot files saveToFile keeps; older ones are removed. */
+export const KEEP_SNAPSHOT_FILES = 20;
 
 export async function getSnapshot(ctx: ToolContext, args: GetSnapshotArgs): Promise<CallToolResult> {
   const board = await resolveBoard(ctx, args);
@@ -166,25 +172,31 @@ export async function getSnapshot(ctx: ToolContext, args: GetSnapshotArgs): Prom
     const checked = snapshotResultSchema.safeParse(answer);
     if (!checked.success) return error("Snapshot failed: the browser window sent an invalid image.");
     const shot = checked.data;
-    return {
-      content: [
-        { type: "image", data: shot.data, mimeType: "image/png" },
-        {
-          type: "text",
-          text: JSON.stringify({
-            board: board.name,
-            width: shot.width,
-            height: shot.height,
-            // Image pixel (px, py) is scene point (x + px * width / imageWidth, y + py * height / imageHeight).
-            sceneBox: roundBox(shot.sceneBox),
-            ...(shot.legend ? { legend: shot.legend } : {}),
-            ...(shot.untagged
-              ? { untagged: `${shot.untagged} elements (pen strokes last) have no tag; use get_elements for their ids.` }
-              : {}),
-          }),
-        },
-      ],
+    let file: string | undefined;
+    if (args.saveToFile) {
+      try {
+        file = await saveSnapshot(join(ctx.store.dir, "snapshots"), board.name, shot.data);
+      } catch (err) {
+        return error(`Snapshot rendered but could not be saved: ${(err as Error).message}`);
+      }
+    }
+    const info: CallToolResult["content"][number] = {
+      type: "text",
+      text: JSON.stringify({
+        board: board.name,
+        ...(file ? { file } : {}),
+        width: shot.width,
+        height: shot.height,
+        // Image pixel (px, py) is scene point (x + px * width / imageWidth, y + py * height / imageHeight).
+        sceneBox: roundBox(shot.sceneBox),
+        ...(shot.legend ? { legend: shot.legend } : {}),
+        ...(shot.untagged
+          ? { untagged: `${shot.untagged} elements (pen strokes last) have no tag; use get_elements for their ids.` }
+          : {}),
+      }),
     };
+    // With a file, the image is left out: the point is agents that can't take images in a tool result.
+    return { content: file ? [info] : [{ type: "image", data: shot.data, mimeType: "image/png" }, info] };
   } catch (err) {
     if (err instanceof NoBrowserError) {
       return error(
@@ -194,6 +206,41 @@ export async function getSnapshot(ctx: ToolContext, args: GetSnapshotArgs): Prom
     }
     return error(`Snapshot failed: ${(err as Error).message}`);
   }
+}
+
+/**
+ * Writes a snapshot PNG to `dir` as <board>-<UTC timestamp>.png and returns its
+ * path. The directory gets a .gitignore so snapshots are never committed, and
+ * only the newest KEEP_SNAPSHOT_FILES PNGs are kept.
+ */
+export async function saveSnapshot(dir: string, board: string, base64: string): Promise<string> {
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, ".gitignore"), "*\n", { flag: "wx" }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== "EEXIST") throw err;
+  });
+  // 2026-12-10T05:39:01.881Z → 20261210-053901-881, which sorts by time.
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").replace(".", "-").slice(0, 19);
+  let file = join(dir, `${board}-${stamp}.png`);
+  for (let n = 2; ; n++) {
+    try {
+      await writeFile(file, Buffer.from(base64, "base64"), { flag: "wx" });
+      break;
+    } catch (err) {
+      // Two snapshots in the same millisecond: number the second.
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      file = join(dir, `${board}-${stamp}-${n}.png`);
+    }
+  }
+  // Best effort: a snapshot that was saved is reported even if tidying up older ones fails.
+  const old = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(".png")).sort(bySnapshotTime).slice(0, -KEEP_SNAPSHOT_FILES);
+  await Promise.all(old.map((f) => rm(join(dir, f), { force: true }).catch(() => undefined)));
+  return file;
+}
+
+/** Orders snapshot file names by their timestamp, whatever the board name. */
+function bySnapshotTime(a: string, b: string): number {
+  const time = (f: string) => /-(\d{8}-\d{6}-\d{3}(?:-\d+)?)\.png$/.exec(f)?.[1] ?? "";
+  return time(a).localeCompare(time(b), undefined, { numeric: true }) || a.localeCompare(b);
 }
 
 type Picked = { elements: BoardElement[]; whole: boolean } | { error: string };
