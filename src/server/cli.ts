@@ -49,7 +49,12 @@ async function main(): Promise<void> {
 
   let daemon;
   try {
-    daemon = await startDaemon({ napkinDir: resolve(projectDir, ".napkin"), webRoot, port });
+    daemon = await startDaemon({
+      napkinDir: resolve(projectDir, ".napkin"),
+      webRoot,
+      port,
+      ...(values.dev ? { publicUrl: VITE_DEV_URL } : {}),
+    });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
       fail(`Port ${port} is already in use. Is another napkin running? Use --port to pick another.`);
@@ -60,6 +65,7 @@ async function main(): Promise<void> {
   const boardUrl = `${values.dev ? VITE_DEV_URL : daemon.url}/?board=${DEFAULT_BOARD}`;
   console.log(`BarNapkin is running for ${projectDir}`);
   console.log(`  Board:  ${boardUrl}`);
+  console.log(`  MCP:    ${daemon.url}/mcp   (Claude Code: claude mcp add --transport http napkin ${daemon.url}/mcp)`);
   console.log(`  Boards are saved in ${daemon.store.dir}`);
   if (values.open) open(boardUrl).catch(() => console.log("  (Could not open a browser; open the URL above.)"));
 

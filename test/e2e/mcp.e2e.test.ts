@@ -1,0 +1,187 @@
+// An MCP client reading a board that is open in headless Chromium: the
+// snapshot is rendered by the real Excalidraw exporter, and presence
+// (selection, viewport) comes from the real page.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { chromium, type Browser, type Page } from "playwright";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { startDaemon, type Daemon } from "../../src/server/http.js";
+import type { BoardElement } from "../../src/shared/protocol.js";
+
+const WEB_ROOT = resolve(import.meta.dirname, "../../dist/web");
+const IGNORED_ERRORS = [/Permissions policy violation: unload/];
+
+let browser: Browser;
+let dir: string;
+let daemon: Daemon;
+let client: Client;
+let pageErrors: string[];
+let pages: Page[];
+
+beforeAll(async () => {
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser.close();
+});
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "napkin-e2e-mcp-"));
+  daemon = await startDaemon({ napkinDir: join(dir, ".napkin"), webRoot: WEB_ROOT, port: 0 });
+  client = new Client({ name: "e2e", version: "0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${daemon.url}/mcp`)));
+  pageErrors = [];
+  pages = [];
+});
+
+afterEach(async () => {
+  await client.close();
+  await Promise.all(pages.map((p) => p.context().close()));
+  await daemon.close();
+  await rm(dir, { recursive: true, force: true });
+  expect(pageErrors).toEqual([]);
+});
+
+async function openBoard(board = "main"): Promise<Page> {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  pages.push(page);
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && !IGNORED_ERRORS.some((re) => re.test(msg.text()))) pageErrors.push(msg.text());
+  });
+  await page.goto(`${daemon.url}/?board=${board}&debug`);
+  await page.locator('[title="synced"]').waitFor({ timeout: 15_000 });
+  return page;
+}
+
+/** Two labelled boxes joined by an arrow, as Excalidraw would save them. */
+function diagram(): BoardElement[] {
+  const base = { angle: 0, version: 1, versionNonce: 1, isDeleted: false, strokeColor: "#1e1e1e", strokeStyle: "solid" };
+  const box = (id: string, x: number, label: string) => [
+    { ...base, id, type: "rectangle", x, y: 100, width: 160, height: 80, boundElements: [{ id: `${id}-label`, type: "text" }, { id: "flow", type: "arrow" }] },
+    { ...base, id: `${id}-label`, type: "text", x: x + 40, y: 128, width: 80, height: 25, text: label, originalText: label, fontSize: 20, containerId: id, textAlign: "center", verticalAlign: "middle" },
+  ];
+  return [
+    ...box("api", 100, "API"),
+    ...box("db", 500, "Database"),
+    {
+      ...base, id: "flow", type: "arrow", x: 261, y: 140, width: 238, height: 0, points: [[0, 0], [238, 0]],
+      startBinding: { elementId: "api", focus: 0, gap: 1 }, endBinding: { elementId: "db", focus: 0, gap: 1 },
+      startArrowhead: null, endArrowhead: "arrow",
+    },
+  ] as unknown as BoardElement[];
+}
+
+type Content = { type: string; text?: string; data?: string; mimeType?: string }[];
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const result = await client.callTool({ name, arguments: args });
+  return { content: result.content as Content, isError: result.isError === true };
+}
+
+/** Width and height from a PNG's IHDR chunk. */
+function pngSize(base64: string): { width: number; height: number } {
+  const bytes = Buffer.from(base64, "base64");
+  expect(bytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+describe("MCP reads with the board open", () => {
+  it("renders a snapshot of the board, of part of it, and with numbered tags", async () => {
+    (await daemon.store.open("main")).apply(diagram());
+    await openBoard();
+
+    const whole = await call("get_snapshot");
+    expect(whole.isError).toBe(false);
+    const [image, info] = whole.content;
+    expect(image).toMatchObject({ type: "image", mimeType: "image/png" });
+    const meta = JSON.parse(info!.text!);
+    expect(pngSize(image!.data!)).toEqual({ width: meta.width, height: meta.height });
+    // The diagram spans x 100..660 and y 100..180, plus 10px padding; drawn 1:1 since it is small.
+    expect(meta.sceneBox).toMatchObject({ x: 90, y: 90, width: 580, height: 100 });
+    expect(meta.width).toBe(580);
+
+    const part = JSON.parse((await call("get_snapshot", { ids: ["db"] })).content[1]!.text!);
+    expect(part.sceneBox).toMatchObject({ x: 490, width: 180 });
+
+    const tagged = await call("get_snapshot", { labels: true, maxSize: 256 });
+    const taggedMeta = JSON.parse(tagged.content[1]!.text!);
+    // Labels inside boxes get no tag of their own.
+    expect(Object.values(taggedMeta.legend).sort()).toEqual(["api", "db", "flow"]);
+    expect(Math.max(taggedMeta.width, taggedMeta.height)).toBe(256);
+
+    // The scene itself never gets the tags.
+    const sceneIds = await pages[0]!.evaluate(() =>
+      (window as unknown as { napkinApi: { getSceneElements(): { id: string }[] } }).napkinApi
+        .getSceneElements()
+        .map((e) => e.id),
+    );
+    expect(sceneIds.sort()).toEqual(["api", "api-label", "db", "db-label", "flow"]);
+  });
+
+  it("reports the exact area a snapshot covers when the board has a frame", async () => {
+    const base = { angle: 0, version: 1, versionNonce: 1, isDeleted: false, strokeColor: "#1e1e1e", strokeStyle: "solid" };
+    (await daemon.store.open("main")).apply([
+      { ...base, id: "frame", type: "frame", x: 0, y: 0, width: 400, height: 300, name: "Backend", frameId: null },
+      // Reaches past the frame's right edge; the exporter clips it to the frame.
+      { ...base, id: "wide", type: "rectangle", x: 100, y: 100, width: 500, height: 60, frameId: "frame" },
+    ] as unknown as BoardElement[]);
+    await openBoard();
+
+    const shot = await call("get_snapshot", { labels: true });
+    const meta = JSON.parse(shot.content[1]!.text!);
+    expect(pngSize(shot.content[0]!.data!)).toEqual({ width: meta.width, height: meta.height });
+    // Drawn 1:1, so the image is exactly as large as the scene area it reports.
+    expect(meta.sceneBox.width).toBeCloseTo(meta.width, -1);
+    expect(meta.sceneBox.height).toBeCloseTo(meta.height, -1);
+    expect(meta.sceneBox.x).toBe(-20); // the frame's tag is centred on its corner at x 0, plus 10px padding
+    expect(meta.sceneBox.width).toBeLessThan(450); // the clipped child does not widen it
+    expect(meta.sceneBox.y).toBeLessThan(-20); // the frame name sits above the frame
+    expect(Object.values(meta.legend)).toEqual(["frame", "wide"]);
+
+    // Selecting the frame means its contents too.
+    await pages[0]!.evaluate(() =>
+      (window as unknown as { napkinApi: { updateScene(s: unknown): void } }).napkinApi.updateScene({
+        appState: { selectedElementIds: { frame: true } },
+      }),
+    );
+    let ids: string[] = [];
+    for (const start = Date.now(); Date.now() - start < 5000 && ids.length < 2; ) {
+      const r = await call("get_elements", { scope: "selection", points: "none" });
+      if (!r.isError) ids = (JSON.parse(r.content[0]!.text!).elements as { id: string }[]).map((e) => e.id);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(ids.sort()).toEqual(["frame", "wide"]);
+  });
+
+  it("reads the graph, and what the user has selected and is looking at", async () => {
+    (await daemon.store.open("main")).apply(diagram());
+    const page = await openBoard();
+
+    const graph = await call("get_graph", { format: "mermaid" });
+    expect(graph.content[0]!.text).toBe('flowchart LR\n  n1["API"]\n  n2["Database"]\n  n1 --> n2');
+
+    await page.evaluate(() =>
+      (window as unknown as { napkinApi: { updateScene(s: unknown): void } }).napkinApi.updateScene({
+        appState: { selectedElementIds: { db: true } },
+      }),
+    );
+    let selected: { count: number; elements: { id: string }[]; viewport: unknown } | undefined;
+    for (const start = Date.now(); Date.now() - start < 5000; ) {
+      const r = await call("get_elements", { scope: "selection", points: "none" });
+      if (!r.isError) {
+        selected = JSON.parse(r.content[0]!.text!);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(selected?.elements.map((e) => e.id).sort()).toEqual(["db", "db-label"]);
+    expect(selected?.viewport).toMatchObject({ width: expect.any(Number), height: expect.any(Number) });
+
+    const visible = JSON.parse((await call("get_elements", { scope: "viewport", points: "none" })).content[0]!.text!);
+    expect(visible.count).toBe(5);
+  });
+});

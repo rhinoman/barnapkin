@@ -3,7 +3,8 @@
 import { z } from "zod";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 
-export const PROTOCOL_VERSION = 1;
+/** Bumped whenever messages change, so an old open tab is told to reload. */
+export const PROTOCOL_VERSION = 2;
 
 /** Browsers split larger batches (e.g. a dropped-in file) into several messages. */
 export const MAX_ELEMENTS_PER_MESSAGE = 1000;
@@ -40,6 +41,8 @@ const wireElement = z.looseObject({
   index: z.string().nullable().optional(),
 });
 
+const box = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() });
+
 export const clientMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),
@@ -51,11 +54,81 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("elements"),
     elements: z.array(wireElement).max(MAX_ELEMENTS_PER_MESSAGE),
   }),
+  z.object({
+    type: z.literal("presence"),
+    focused: z.boolean(),
+    visible: z.boolean(),
+    // Not capped like element batches: selecting everything on a big board is normal.
+    selectedIds: z.array(z.string()),
+    viewport: box,
+  }),
+  z.discriminatedUnion("ok", [
+    z.object({ type: z.literal("rpc_result"), rpcId: z.string(), ok: z.literal(true), result: z.unknown() }),
+    z.object({ type: z.literal("rpc_result"), rpcId: z.string(), ok: z.literal(false), error: z.string() }),
+  ]),
 ]);
+
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** What a browser window is showing; lets agents talk about "what I'm looking at". */
+export interface Presence {
+  focused: boolean;
+  visible: boolean;
+  selectedIds: string[];
+  /** The visible part of the board, in scene coordinates. */
+  viewport: Box;
+}
 
 export type ClientMessage =
   | { type: "hello"; protocol: number; board: string; clientId: string }
-  | { type: "elements"; elements: BoardElement[] };
+  | { type: "elements"; elements: BoardElement[] }
+  | ({ type: "presence" } & Presence)
+  | { type: "rpc_result"; rpcId: string; ok: true; result: unknown }
+  | { type: "rpc_result"; rpcId: string; ok: false; error: string };
+
+// --- Requests the daemon makes of a browser (work that needs Excalidraw) ---
+
+export interface SnapshotParams {
+  /** Elements to draw (bound text is added automatically); omit for the whole board. */
+  ids?: string[];
+  /** Longest image side in pixels. */
+  maxSize: number;
+  /** Draw a numbered tag next to each element, for referring to elements by number. */
+  labels: boolean;
+}
+
+export interface SnapshotResult {
+  /** Base64 PNG. */
+  data: string;
+  width: number;
+  height: number;
+  /** The scene area the image covers; pixel (px, py) is at x + px * width / imageWidth. */
+  sceneBox: Box;
+  /** Tag number → element id, when labels were requested. */
+  legend?: Record<string, string>;
+  /** Elements left without a tag because there were too many to tag legibly. */
+  untagged?: number;
+}
+
+/** Checks a browser's snapshot answer before it is passed on to an agent. */
+export const snapshotResultSchema = z.object({
+  data: z.string().min(1),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  sceneBox: box,
+  legend: z.record(z.string(), z.string()).optional(),
+  untagged: z.number().int().nonnegative().optional(),
+});
+
+export interface RpcMethods {
+  snapshot: { params: SnapshotParams; result: SnapshotResult };
+}
+export type RpcMethod = keyof RpcMethods;
 
 /** Parse and validate a raw browser message. Returns null if it is malformed. */
 export function parseClientMessage(raw: string): ClientMessage | null {
@@ -85,4 +158,5 @@ export type ServerMessage =
    * daemon's winning copy of elements this browser sent that lost the merge.
    */
   | { type: "elements"; elements: BoardElement[] }
+  | { [M in RpcMethod]: { type: "rpc"; rpcId: string; method: M; params: RpcMethods[M]["params"] } }[RpcMethod]
   | { type: "error"; message: string };

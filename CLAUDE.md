@@ -15,8 +15,8 @@
 
 <!-- One short paragraph: what this project is and why it exists. Keep it current. -->
 BarNapkin is a shared whiteboard for a person drawing with a pen tablet and coding agents
-(Claude Code, Codex, opencode). A local daemon (`napkin`) serves an Excalidraw board and, from
-M3, an MCP endpoint, so an agent can read a hand-drawn diagram, suggest additions, draw them,
+(Claude Code, Codex, opencode). A local daemon (`napkin`) serves an Excalidraw board and an MCP
+endpoint, so an agent can read a hand-drawn diagram and, from M4, suggest additions, draw them,
 tidy the sketch into clean shapes, and use it as planning input. v1 targets a regular tablet
 (Wacom Intuos Pro); v2 adds screen-tablet (Cintiq) ergonomics.
 
@@ -111,9 +111,13 @@ The loop:
      items belong in the graph as typed records; keep this section a thin human-facing index. -->
 - **Plan:** milestones M1 (skeleton) → M2 (live sync) → M3 (MCP reads) → M4 (MCP writes) →
   M5 (polish). Components, decisions and Excalidraw/MCP gotchas are in the graph.
-- **Layout:** `src/server` (daemon: `cli`, `http`, `hub`, `boards`, `security`),
-  `src/shared` (protocol, merge; no DOM or Excalidraw runtime imports), `src/web` (React +
-  Excalidraw board, own `tsconfig.json`), `test/{unit,integration,e2e}`.
+- **Layout:** `src/server` (daemon: `cli`, `http`, `hub`, `boards`, `security`; `mcp/` holds
+  the MCP server and tool handlers), `src/shared` (protocol, merge, geometry, compact, graph;
+  no DOM or Excalidraw runtime imports), `src/web` (React + Excalidraw board, sync, snapshot
+  rendering; own `tsconfig.json`), `test/{unit,integration,e2e}`.
+- **MCP:** `http://127.0.0.1:6275/mcp` (stateless Streamable HTTP). Claude Code:
+  `claude mcp add --transport http napkin http://127.0.0.1:6275/mcp`. `get_snapshot` needs the
+  board open in a browser; the other read tools don't.
 - **Commands:** `npm run dev` (daemon `--dev` + Vite on :5173), `npm run build`,
   `npm start` (built daemon on :6275), `npm run typecheck`, `npm test` (unit + integration),
   `npm run test:e2e` (builds, then headless Chromium via Playwright).

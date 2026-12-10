@@ -13,20 +13,29 @@
 // marking them deleted (a cancelled line, a click that drew nothing, opening a
 // file). If this window had such an element and the daemon still holds it
 // live, the diff sends a tombstone for it.
+//
+// The window also reports what it shows (presence: focus, selection, viewport)
+// and answers the daemon's requests for work that needs Excalidraw (rpc).
 import { CaptureUpdateAction, hashElementsVersion, reconcileElements, restoreElements } from "@excalidraw/excalidraw";
 import type { OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { incomingWins } from "../shared/merge";
 import {
   MAX_ELEMENTS_PER_MESSAGE,
   PROTOCOL_VERSION,
   type BoardElement,
   type ClientMessage,
+  type Presence,
+  type RpcMethod,
+  type RpcMethods,
   type ServerMessage,
 } from "../shared/protocol";
 
 export type SyncStatus = "connecting" | "synced" | "offline" | "error";
+
+/** How this window answers each daemon request. */
+export type RpcHandlers = { [M in RpcMethod]: (params: RpcMethods[M]["params"]) => Promise<RpcMethods[M]["result"]> };
 
 /** Local changes are batched to at most one diff per this many ms. */
 const SYNC_INTERVAL_MS = 80;
@@ -36,6 +45,8 @@ const RECONNECT_MAX_MS = 5000;
 const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
 /** Close code the daemon uses when the browser speaks another protocol version. */
 const PROTOCOL_MISMATCH_CLOSE = 1002;
+/** Presence changes (scrolling, selecting) are reported at most this often. */
+const PRESENCE_INTERVAL_MS = 250;
 
 export class BoardSync {
   private ws: WebSocket | null = null;
@@ -71,29 +82,41 @@ export class BoardSync {
    */
   private readonly pending: ServerMessage[] = [];
   private readonly clientId = crypto.randomUUID();
+  /** The presence last sent, as JSON, so unchanged presence is not re-sent. */
+  private sentPresence: string | undefined;
+  private presenceTimer: number | undefined;
 
   constructor(
     private readonly api: ExcalidrawImperativeAPI,
     private readonly board: string,
     private readonly onStatus: (status: SyncStatus, detail?: string) => void,
+    private readonly handlers: RpcHandlers,
   ) {}
 
   start(): void {
     // Don't lose the last batch when the tab is closed or reloaded.
     window.addEventListener("pagehide", this.syncNow);
+    window.addEventListener("focus", this.schedulePresence);
+    window.addEventListener("blur", this.schedulePresence);
+    document.addEventListener("visibilitychange", this.schedulePresence);
     this.connect();
   }
 
   stop(): void {
     window.removeEventListener("pagehide", this.syncNow);
+    window.removeEventListener("focus", this.schedulePresence);
+    window.removeEventListener("blur", this.schedulePresence);
+    document.removeEventListener("visibilitychange", this.schedulePresence);
     this.stopped = true;
     clearTimeout(this.reconnectTimer);
     clearTimeout(this.syncTimer);
+    clearTimeout(this.presenceTimer);
     this.ws?.close();
   }
 
   /** Called from Excalidraw's onChange (which only fires once it has loaded); elements include deleted ones. */
   onLocalChange(elements: readonly OrderedExcalidrawElement[]): void {
+    this.schedulePresence();
     if (this.pending.length > 0) {
       for (const msg of this.pending.splice(0)) this.onMessage(msg);
       return; // applying them triggers another onChange
@@ -102,6 +125,30 @@ export class BoardSync {
     if (hash === this.lastSceneHash && !this.canApplyDeferred()) return; // selection, scroll, etc.
     this.lastSceneHash = hash;
     this.syncTimer ??= window.setTimeout(this.syncNow, SYNC_INTERVAL_MS);
+  }
+
+  private readonly schedulePresence = (): void => {
+    this.presenceTimer ??= window.setTimeout(this.sendPresence, PRESENCE_INTERVAL_MS);
+  };
+
+  private readonly sendPresence = (): void => {
+    this.presenceTimer = undefined;
+    if (!this.joined) return;
+    const presence = currentPresence(this.api.getAppState());
+    const json = JSON.stringify(presence);
+    if (json === this.sentPresence) return;
+    this.sentPresence = json;
+    this.send({ type: "presence", ...presence });
+  };
+
+  private async answer(msg: Extract<ServerMessage, { type: "rpc" }>): Promise<void> {
+    try {
+      const handler = this.handlers[msg.method] as (params: unknown) => Promise<unknown>;
+      const result = await handler(msg.params);
+      this.send({ type: "rpc_result", rpcId: msg.rpcId, ok: true, result });
+    } catch (err) {
+      this.send({ type: "rpc_result", rpcId: msg.rpcId, ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   private readonly syncNow = (): void => {
@@ -165,6 +212,9 @@ export class BoardSync {
         }
         this.joined = true;
         this.onStatus("synced");
+        // A new connection knows nothing of this window yet.
+        this.sentPresence = undefined;
+        this.sendPresence();
         if (!this.loadedOnce) {
           this.loadedOnce = true;
           this.api.history.clear();
@@ -179,6 +229,9 @@ export class BoardSync {
           if (incomingWins(element, this.mirror.get(element.id))) this.remember(element);
         }
         this.applyRemote(msg.elements);
+        break;
+      case "rpc":
+        void this.answer(msg);
         break;
       case "error":
         console.error("napkin:", msg.message);
@@ -252,6 +305,22 @@ export class BoardSync {
     // If the socket is down the message is dropped; the next welcome's diff re-sends it.
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
+}
+
+function currentPresence(appState: AppState): Presence {
+  const zoom = appState.zoom.value;
+  return {
+    focused: document.hasFocus(),
+    visible: document.visibilityState === "visible",
+    selectedIds: Object.keys(appState.selectedElementIds).filter((id) => appState.selectedElementIds[id]),
+    // Scene coordinates of the visible area: screen (0,0) is scene (-scrollX, -scrollY).
+    viewport: {
+      x: Math.round(-appState.scrollX),
+      y: Math.round(-appState.scrollY),
+      width: Math.round(appState.width / zoom),
+      height: Math.round(appState.height / zoom),
+    },
+  };
 }
 
 /** A deleted version of an element that Excalidraw removed without marking it deleted. */

@@ -1,24 +1,62 @@
 // Sync Hub: the WebSocket clients of each board. Browsers join a board with
 // "hello", receive its elements in "welcome", and exchange changed elements.
+// The hub also tracks what each window is showing (presence) and sends the
+// "primary" window of a board the requests that need Excalidraw (snapshots).
+import { randomUUID } from "node:crypto";
 import type { WebSocket } from "ws";
-import { parseClientMessage, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from "../shared/protocol.js";
+import {
+  parseClientMessage,
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type Presence,
+  type RpcMethod,
+  type RpcMethods,
+  type ServerMessage,
+} from "../shared/protocol.js";
 import type { Board, BoardStore } from "./boards.js";
 
 interface Client {
   ws: WebSocket;
   id?: string;
   board?: Board;
+  presence?: Presence;
+  /** When this window last reported having focus (0 = never). */
+  focusedAt: number;
   /** Messages from one client are handled strictly in order. */
   queue: Promise<void>;
 }
 
+interface PendingRpc {
+  client: Client;
+  resolve: (result: unknown) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+export interface RequestOptions {
+  /** How long to wait for a browser to open the board, if none has it open. */
+  waitForBrowserMs?: number;
+  /** How long the browser may take to answer. */
+  timeoutMs?: number;
+}
+
+/** No browser window has the board open, so work that needs Excalidraw cannot run. */
+export class NoBrowserError extends Error {
+  constructor(readonly board: string) {
+    super(`No browser window has board "${board}" open.`);
+  }
+}
+
 export class Hub {
   private readonly clients = new Set<Client>();
+  private readonly pending = new Map<string, PendingRpc>();
+  /** Requests waiting for a browser to join: woken on each join, cancelled by closeAll. */
+  private readonly joinWaiters = new Set<{ check: () => void; cancel: () => void }>();
 
   constructor(private readonly store: BoardStore) {}
 
   handleConnection(ws: WebSocket): void {
-    const client: Client = { ws, queue: Promise.resolve() };
+    const client: Client = { ws, focusedAt: 0, queue: Promise.resolve() };
     // Tracked from the start (not only once joined) so closeAll reaches every socket.
     this.clients.add(client);
     ws.on("message", (data, isBinary) => {
@@ -29,8 +67,8 @@ export class Hub {
       const raw = data.toString();
       client.queue = client.queue.then(() => this.onMessage(client, raw));
     });
-    ws.on("close", () => this.clients.delete(client));
-    ws.on("error", () => this.clients.delete(client));
+    ws.on("close", () => this.drop(client));
+    ws.on("error", () => this.drop(client));
   }
 
   /** Number of browsers currently joined to a board. */
@@ -40,20 +78,127 @@ export class Hub {
     return n;
   }
 
+  /** The board the user most recently focused a window of, if any. */
+  activeBoard(): string | undefined {
+    let best: Client | undefined;
+    for (const c of this.clients) {
+      if (c.board && c.focusedAt > 0 && (!best || c.focusedAt > best.focusedAt)) best = c;
+    }
+    return best?.board?.name;
+  }
+
+  /** What the board's primary window is showing, if a window has it open. */
+  presence(board: string): Presence | undefined {
+    return this.primary(board)?.presence;
+  }
+
+  /**
+   * Ask the board's primary browser window to do work that needs Excalidraw.
+   * Waits briefly for a window to open the board if none has it open.
+   */
+  async request<M extends RpcMethod>(
+    board: string,
+    method: M,
+    params: RpcMethods[M]["params"],
+    options: RequestOptions = {},
+  ): Promise<RpcMethods[M]["result"]> {
+    const client = this.primary(board) ?? (await this.waitForBrowser(board, options.waitForBrowserMs ?? 5000));
+    const rpcId = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(rpcId);
+        reject(new Error(`The browser window for board "${board}" did not answer in time.`));
+      }, options.timeoutMs ?? 10_000);
+      this.pending.set(rpcId, {
+        client,
+        resolve: resolve as (result: unknown) => void,
+        reject,
+        timer,
+      });
+      send(client.ws, { type: "rpc", rpcId, method, params } as ServerMessage);
+    });
+  }
+
   closeAll(): void {
-    for (const c of this.clients) c.ws.terminate();
-    this.clients.clear();
+    for (const waiter of [...this.joinWaiters]) waiter.cancel();
+    for (const c of [...this.clients]) {
+      c.ws.terminate();
+      this.drop(c); // rejects its pending requests and clears their timers
+    }
+  }
+
+  /**
+   * The window that answers requests for a board: the most recently focused
+   * visible one, else any visible one, else any.
+   */
+  private primary(board: string): Client | undefined {
+    let best: Client | undefined;
+    const rank = (c: Client) => (c.presence?.visible ? 2 : 0) + (c.focusedAt > 0 ? 1 : 0);
+    for (const c of this.clients) {
+      if (c.board?.name !== board) continue;
+      if (!best || rank(c) > rank(best) || (rank(c) === rank(best) && c.focusedAt > best.focusedAt)) best = c;
+    }
+    return best;
+  }
+
+  private waitForBrowser(board: string, timeoutMs: number): Promise<Client> {
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        check: (): void => {
+          const client = this.primary(board);
+          if (!client) return;
+          cleanup();
+          resolve(client);
+        },
+        cancel: (): void => {
+          cleanup();
+          reject(new Error("The napkin daemon is shutting down."));
+        },
+      };
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        this.joinWaiters.delete(waiter);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new NoBrowserError(board));
+      }, timeoutMs);
+      this.joinWaiters.add(waiter);
+    });
+  }
+
+  private drop(client: Client): void {
+    this.clients.delete(client);
+    for (const [rpcId, rpc] of this.pending) {
+      if (rpc.client !== client) continue;
+      clearTimeout(rpc.timer);
+      this.pending.delete(rpcId);
+      rpc.reject(new Error("The browser window closed before answering."));
+    }
   }
 
   private async onMessage(client: Client, raw: string): Promise<void> {
-    const msg = parseClientMessage(raw);
-    if (!msg) {
-      send(client.ws, { type: "error", message: "Malformed message" });
-      return;
-    }
     try {
-      if (msg.type === "hello") await this.onHello(client, msg);
-      else this.onElements(client, msg);
+      const msg = parseClientMessage(raw);
+      if (!msg) {
+        send(client.ws, { type: "error", message: "Malformed message" });
+        return;
+      }
+      switch (msg.type) {
+        case "hello":
+          await this.onHello(client, msg);
+          break;
+        case "elements":
+          this.onElements(client, msg);
+          break;
+        case "presence":
+          client.presence = { focused: msg.focused, visible: msg.visible, selectedIds: msg.selectedIds, viewport: msg.viewport };
+          if (msg.focused) client.focusedAt = Date.now();
+          break;
+        case "rpc_result":
+          this.onRpcResult(client, msg);
+          break;
+      }
     } catch (err) {
       send(client.ws, { type: "error", message: (err as Error).message });
       client.ws.close(1011, "Board unavailable");
@@ -83,6 +228,7 @@ export class Hub {
       elements: board.allElements(),
       appState: board.persistedAppState,
     });
+    for (const waiter of [...this.joinWaiters]) waiter.check();
   }
 
   private onElements(client: Client, msg: Extract<ClientMessage, { type: "elements" }>): void {
@@ -99,6 +245,15 @@ export class Hub {
     for (const other of this.clients) {
       if (other !== client && other.board === board) send(other.ws, update);
     }
+  }
+
+  private onRpcResult(client: Client, msg: Extract<ClientMessage, { type: "rpc_result" }>): void {
+    const rpc = this.pending.get(msg.rpcId);
+    if (!rpc || rpc.client !== client) return; // timed out already, or not this window's
+    clearTimeout(rpc.timer);
+    this.pending.delete(msg.rpcId);
+    if (msg.ok) rpc.resolve(msg.result);
+    else rpc.reject(new Error(msg.error));
   }
 }
 

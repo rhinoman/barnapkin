@@ -2,6 +2,7 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_BOARD, isValidBoardName } from "../shared/protocol";
+import { takeSnapshot } from "./snapshot";
 import { BoardSync, type SyncStatus } from "./sync";
 
 function boardFromUrl(): string {
@@ -28,7 +29,9 @@ export function App() {
 
   useEffect(() => {
     if (!api) return;
-    const sync = new BoardSync(api, board, (s, detail) => setStatus({ status: s, detail }));
+    const sync = new BoardSync(api, board, (s, detail) => setStatus({ status: s, detail }), {
+      snapshot: (params) => takeSnapshot(api, params),
+    });
     // ?debug exposes the Excalidraw API and the sync for end-to-end tests and console poking.
     if (new URLSearchParams(location.search).has("debug")) Object.assign(window, { napkinApi: api, napkinSync: sync });
     syncRef.current = sync;

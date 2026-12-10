@@ -1,0 +1,286 @@
+// MCP read tools. Each handler is a plain function of its arguments and the
+// daemon's store and hub, so it can be tested without HTTP. Reads come from
+// the daemon's memory; only get_snapshot needs a browser window (to render).
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import { authorOf, compactElements, type PointDetail } from "../../shared/compact.js";
+import { elementBBox, intersects, type BBox } from "../../shared/geometry.js";
+import { extractGraph, toMermaid } from "../../shared/graph.js";
+import { DEFAULT_BOARD, snapshotResultSchema, type BoardElement } from "../../shared/protocol.js";
+import type { Board, BoardStore } from "../boards.js";
+import { NoBrowserError, type Hub } from "../hub.js";
+
+export interface ToolContext {
+  store: BoardStore;
+  hub: Hub;
+  /** URL of the web board as the user opens it (the Vite server in development). */
+  boardUrl: (board: string) => string;
+}
+
+export type Scope = "all" | "viewport" | "selection";
+
+/** Which part of the board a read covers. All given filters must match. */
+export interface Region {
+  scope?: Scope;
+  ids?: string[];
+  bbox?: BBox;
+}
+
+export interface BoardArgs {
+  board?: string;
+}
+
+/**
+ * The board a call is about: the one asked for, else the one the user last
+ * focused, else main. A board asked for by name must exist, so a typo is
+ * reported instead of silently reading (and listing) a new empty board.
+ */
+export async function resolveBoard(ctx: ToolContext, args: BoardArgs): Promise<Board> {
+  // The default board needs no file yet: it is what the user gets on first open.
+  if (args.board !== undefined && args.board !== DEFAULT_BOARD) {
+    const boards = await ctx.store.list();
+    if (!boards.includes(args.board)) {
+      throw new Error(
+        `There is no board "${args.board}". Boards: ${boards.join(", ") || "none yet"}. ` +
+          `Opening ${ctx.boardUrl(args.board)} in a browser creates it.`,
+      );
+    }
+  }
+  return ctx.store.open(args.board ?? ctx.hub.activeBoard() ?? DEFAULT_BOARD);
+}
+
+/**
+ * Upper bound on a get_elements answer, in characters (~15k tokens), so that
+ * a board full of pen strokes stays within what agents accept from a tool.
+ */
+export const MAX_OUTPUT_CHARS = 50_000;
+
+export async function listBoards(ctx: ToolContext): Promise<CallToolResult> {
+  const active = ctx.hub.activeBoard();
+  const boards = [];
+  for (const name of await ctx.store.list()) {
+    const entry = { name, url: ctx.boardUrl(name), viewers: ctx.hub.viewers(name), active: name === active };
+    try {
+      const board = await ctx.store.open(name);
+      boards.push({ ...entry, elements: board.liveElements().length, file: board.file });
+    } catch (err) {
+      boards.push({ ...entry, error: (err as Error).message });
+    }
+  }
+  return json({ boards, default: active ?? DEFAULT_BOARD });
+}
+
+export interface GetElementsArgs extends BoardArgs, Region {
+  types?: string[];
+  author?: "user" | "agent";
+  points?: PointDetail;
+  /** Where to continue a truncated answer: the nextCursor it returned. */
+  cursor?: number;
+}
+
+export async function getElements(ctx: ToolContext, args: GetElementsArgs): Promise<CallToolResult> {
+  const board = await resolveBoard(ctx, args);
+  const picked = pickRegion(ctx, board, args);
+  if ("error" in picked) return error(picked.error);
+  const elements = picked.elements.filter(
+    (e) => (!args.types || args.types.includes(e.type)) && (!args.author || authorOf(e) === args.author),
+  );
+  const presence = ctx.hub.presence(board.name);
+  const compact = compactElements(elements, { points: args.points ?? "auto" });
+  const start = Math.min(args.cursor ?? 0, compact.length);
+  const page = [];
+  let size = 0;
+  for (const element of compact.slice(start)) {
+    size += JSON.stringify(element).length + 1;
+    if (page.length > 0 && size > MAX_OUTPUT_CHARS) break;
+    page.push(element);
+  }
+  const next = start + page.length;
+  return json({
+    board: board.name,
+    count: compact.length,
+    elements: page,
+    ...(next < compact.length || start > 0
+      ? {
+          truncated: {
+            from: start,
+            returned: page.length,
+            ...(next < compact.length ? { nextCursor: next } : {}),
+            hint: "The answer was split to keep it small: call again with cursor=nextCursor, or narrow it with types, ids, bbox or scope.",
+          },
+        }
+      : {}),
+    // What the user is looking at and has selected, when a window has the board open.
+    // Capped like the elements: selecting everything on a big board is normal.
+    selection: presence ? selectionSummary(presence.selectedIds) : null,
+    viewport: presence?.viewport ?? null,
+    ...emptyHint(board),
+  });
+}
+
+export interface GetGraphArgs extends BoardArgs, Region {
+  format?: "json" | "mermaid" | "both";
+}
+
+export async function getGraph(ctx: ToolContext, args: GetGraphArgs): Promise<CallToolResult> {
+  const board = await resolveBoard(ctx, args);
+  const picked = pickRegion(ctx, board, args);
+  if ("error" in picked) return error(picked.error);
+  const live = board.liveElements();
+  const graph = extractGraph(picked.whole ? live : withLabels(live, picked.elements));
+  const format = args.format ?? "both";
+  const content: CallToolResult["content"] = [];
+  if (format !== "json") content.push({ type: "text", text: toMermaid(graph) });
+  if (format !== "mermaid") {
+    content.push({ type: "text", text: JSON.stringify({ board: board.name, ...graph, ...emptyHint(board) }) });
+  } else if (graph.warnings.length > 0) {
+    content.push({ type: "text", text: `Warnings:\n${graph.warnings.map((w) => `- ${w}`).join("\n")}` });
+  }
+  return { content };
+}
+
+export interface GetSnapshotArgs extends BoardArgs, Region {
+  maxSize?: number;
+  labels?: boolean;
+}
+
+export const DEFAULT_SNAPSHOT_SIZE = 1568;
+
+export async function getSnapshot(ctx: ToolContext, args: GetSnapshotArgs): Promise<CallToolResult> {
+  const board = await resolveBoard(ctx, args);
+  const picked = pickRegion(ctx, board, args);
+  if ("error" in picked) return error(picked.error);
+  if (picked.elements.length === 0) {
+    const what = picked.whole ? `Board "${board.name}" is empty` : "No elements match";
+    return text(`${what}; there is nothing to draw.${emptyHint(board).hint ? ` ${emptyHint(board).hint}` : ""}`);
+  }
+  try {
+    const answer = await ctx.hub.request(board.name, "snapshot", {
+      ...(picked.whole ? {} : { ids: picked.elements.map((e) => e.id) }),
+      maxSize: args.maxSize ?? DEFAULT_SNAPSHOT_SIZE,
+      labels: args.labels ?? false,
+    });
+    // Any local page can join a board, so its answer is checked before an agent sees it.
+    const checked = snapshotResultSchema.safeParse(answer);
+    if (!checked.success) return error("Snapshot failed: the browser window sent an invalid image.");
+    const shot = checked.data;
+    return {
+      content: [
+        { type: "image", data: shot.data, mimeType: "image/png" },
+        {
+          type: "text",
+          text: JSON.stringify({
+            board: board.name,
+            width: shot.width,
+            height: shot.height,
+            // Image pixel (px, py) is scene point (x + px * width / imageWidth, y + py * height / imageHeight).
+            sceneBox: roundBox(shot.sceneBox),
+            ...(shot.legend ? { legend: shot.legend } : {}),
+            ...(shot.untagged
+              ? { untagged: `${shot.untagged} elements (pen strokes last) have no tag; use get_elements for their ids.` }
+              : {}),
+          }),
+        },
+      ],
+    };
+  } catch (err) {
+    if (err instanceof NoBrowserError) {
+      return error(
+        `Rendering a snapshot needs the board open in a browser. Ask the user to open ${ctx.boardUrl(board.name)} and then retry. ` +
+          "get_elements and get_graph work without a browser.",
+      );
+    }
+    return error(`Snapshot failed: ${(err as Error).message}`);
+  }
+}
+
+type Picked = { elements: BoardElement[]; whole: boolean } | { error: string };
+
+/** The live elements a region covers; `whole` when no filter was given. */
+export function pickRegion(ctx: ToolContext, board: Board, region: Region): Picked {
+  let elements = board.liveElements();
+  let whole = true;
+  const scope = region.scope ?? "all";
+  if (scope !== "all") {
+    const presence = ctx.hub.presence(board.name);
+    if (!presence) {
+      return { error: `scope "${scope}" needs the board open in a browser: ${ctx.boardUrl(board.name)}` };
+    }
+    if (scope === "selection") {
+      if (presence.selectedIds.length === 0) return { error: "The user has nothing selected on the board." };
+      elements = withBoundText(elements, new Set(presence.selectedIds));
+    } else {
+      elements = elements.filter((e) => intersects(elementBBox(e), presence.viewport));
+    }
+    whole = false;
+  }
+  if (region.ids) {
+    elements = withBoundText(elements, new Set(region.ids));
+    whole = false;
+  }
+  if (region.bbox) {
+    const box = region.bbox;
+    elements = elements.filter((e) => intersects(elementBBox(e), box));
+    whole = false;
+  }
+  return { elements, whole };
+}
+
+/** The elements whose ids are given, plus, for frames, what is in them, and the labels of all of those. */
+function withBoundText(elements: readonly BoardElement[], ids: ReadonlySet<string>): BoardElement[] {
+  const picked = new Set(ids);
+  for (const e of elements) if (e.frameId !== null && ids.has(e.frameId)) picked.add(e.id);
+  return elements.filter(
+    (e) => picked.has(e.id) || (e.type === "text" && e.containerId !== null && picked.has(e.containerId)),
+  );
+}
+
+/**
+ * For graph extraction over part of the board: the picked elements plus any
+ * text that could label them (bound to them, or lying inside a picked shape).
+ */
+function withLabels(live: readonly BoardElement[], picked: readonly BoardElement[]): BoardElement[] {
+  const ids = new Set(picked.map((e) => e.id));
+  const boxes = picked.filter((e) => e.type !== "text").map(elementBBox);
+  return live.filter((e) => {
+    if (ids.has(e.id)) return true;
+    if (e.type !== "text") return false;
+    if (e.containerId !== null) return ids.has(e.containerId);
+    const b = elementBBox(e);
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    return boxes.some((s) => cx >= s.x && cx <= s.x + s.width && cy >= s.y && cy <= s.y + s.height);
+  });
+}
+
+const MAX_SELECTION_IDS = 100;
+
+function selectionSummary(ids: readonly string[]): { count: number; ids: string[]; more?: string } {
+  if (ids.length <= MAX_SELECTION_IDS) return { count: ids.length, ids: [...ids] };
+  return {
+    count: ids.length,
+    ids: ids.slice(0, MAX_SELECTION_IDS),
+    more: `${ids.length - MAX_SELECTION_IDS} more; use scope "selection" to read them all.`,
+  };
+}
+
+/** Explains an empty board, so an agent that named the wrong board notices. */
+function emptyHint(board: Board): { hint?: string } {
+  if (board.liveElements().length > 0) return {};
+  return { hint: `Board "${board.name}" has no elements. Use list_boards to see the other boards.` };
+}
+
+function roundBox(b: BBox): BBox {
+  return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) };
+}
+
+function json(value: unknown): CallToolResult {
+  return text(JSON.stringify(value));
+}
+
+function text(value: string): CallToolResult {
+  return { content: [{ type: "text", text: value }] };
+}
+
+function error(message: string): CallToolResult {
+  return { content: [{ type: "text", text: message }], isError: true };
+}

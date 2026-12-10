@@ -1,5 +1,5 @@
 // The napkin daemon's HTTP server: the built web board, the /ws sync endpoint,
-// and (from M3) the /mcp endpoint. Loopback only.
+// and the /mcp endpoint. Loopback only.
 import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,6 +8,7 @@ import sirv from "sirv";
 import { WebSocketServer } from "ws";
 import { BoardStore, type BoardOptions } from "./boards.js";
 import { Hub } from "./hub.js";
+import { createMcpEndpoint } from "./mcp/server.js";
 import { isAllowedRequest } from "./security.js";
 
 export interface DaemonOptions {
@@ -19,6 +20,8 @@ export interface DaemonOptions {
   port: number;
   host?: string;
   boardOptions?: Partial<BoardOptions>;
+  /** Where the user opens the board, if not this server (the Vite server in development). */
+  publicUrl?: string;
 }
 
 export interface Daemon {
@@ -36,6 +39,13 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const host = options.host ?? "127.0.0.1";
   const store = new BoardStore(options.napkinDir, options.boardOptions);
   const hub = new Hub(store);
+  // Set once the port is known.
+  let publicUrl = options.publicUrl ?? "";
+  const mcp = createMcpEndpoint({
+    store,
+    hub,
+    boardUrl: (board) => `${publicUrl}/?board=${encodeURIComponent(board)}`,
+  });
   const serveWeb =
     options.webRoot && existsSync(join(options.webRoot, "index.html"))
       ? sirv(options.webRoot, { single: true, etag: true })
@@ -44,6 +54,14 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const server = createServer((req, res) => {
     if (!isAllowedRequest(req.headers)) {
       res.writeHead(403, { "content-type": "text/plain" }).end("Forbidden");
+      return;
+    }
+    if (new URL(req.url ?? "/", "http://localhost").pathname === "/mcp") {
+      mcp(req, res).catch((err: unknown) => {
+        console.error("napkin: MCP request failed:", err);
+        if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
+        res.end();
+      });
       return;
     }
     if (!serveWeb) {
@@ -69,10 +87,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 
   await listen(server, options.port, host);
   const { port } = server.address() as AddressInfo;
+  const url = `http://${host}:${port}`;
+  publicUrl ||= url;
 
   return {
     port,
-    url: `http://${host}:${port}`,
+    url,
     store,
     hub,
     async close() {
