@@ -37,6 +37,8 @@ afterEach(async () => {
   await Promise.all(pages.map((p) => p.context().close()));
   await daemon.close();
   await rm(dir, { recursive: true, force: true });
+  // Every test fails if the page logged an unexpected error.
+  // oxlint-disable-next-line vitest/no-standalone-expect
   expect(pageErrors).toEqual([]);
 });
 

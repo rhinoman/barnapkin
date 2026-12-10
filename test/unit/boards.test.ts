@@ -42,7 +42,7 @@ describe("BoardStore", () => {
     const board = await store.open("main");
     expect(board.liveElements()).toEqual([]);
     await store.flushAll();
-    await expect(readdir(napkinDir)).rejects.toThrow();
+    await expect(readdir(napkinDir)).rejects.toThrow(/ENOENT/);
   });
 
   it("saves accepted changes as a standard .excalidraw file", async () => {

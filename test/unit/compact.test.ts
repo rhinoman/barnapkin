@@ -66,7 +66,8 @@ describe("compactElements", () => {
     const capped = compactElements([stroke(pts)], { points: "simplified", maxPoints: 20 })[0]!;
     expect(capped.points).toHaveLength(20);
     expect(capped.points![0]).toEqual([10, 10]);
-    expect(capped.points![19]).toEqual([210, 10 + 3 * (200 % 2 ? 1 : 0)]);
+    // The last point is (200, 0), offset by the element's position.
+    expect(capped.points![19]).toEqual([210, 10]);
   });
 
   it("flags closed freedraw loops", () => {

@@ -24,6 +24,14 @@ afterEach(async () => {
 });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The error a promise rejects with, caught at once so the test can await it later. */
+const rejectionOf = (p: Promise<unknown>): Promise<Error> =>
+  p.then(
+    () => {
+      throw new Error("expected the promise to reject");
+    },
+    (err: unknown) => err as Error,
+  );
 async function waitFor(fn: () => boolean, ms = 2000): Promise<void> {
   const end = Date.now() + ms;
   while (!fn()) {
@@ -130,10 +138,10 @@ describe("hub request routing", () => {
   it("stops waiting for a window when the request is cancelled, and never sends it", async () => {
     const abort = new AbortController();
     const p = daemon.hub.request("main", "snapshot", params, { waitForBrowserMs: 5000, signal: abort.signal });
-    const settled = expect(p).rejects.toBeInstanceOf(RequestCancelledError);
+    const settled = rejectionOf(p);
     await sleep(20);
     abort.abort();
-    await settled;
+    expect(await settled).toBeInstanceOf(RequestCancelledError);
     const w = await windowOn("main");
     await sleep(20);
     expect(w.rpcIds).toHaveLength(0);
@@ -144,18 +152,18 @@ describe("hub request routing", () => {
   it("rejects when the window closes mid-request", async () => {
     const w = await windowOn("main");
     const p = daemon.hub.request("main", "snapshot", params, fast);
-    const settled = expect(p).rejects.toThrow(/closed/);
+    const settled = rejectionOf(p);
     await w.ready();
     w.ws.close();
-    await settled;
+    expect((await settled).message).toMatch(/closed/);
   });
 
   it("rejects when the window does not answer in time", async () => {
     const w = await windowOn("main");
     const p = daemon.hub.request("main", "snapshot", params, { timeoutMs: 50, waitForBrowserMs: 50 });
-    const settled = expect(p).rejects.toBeInstanceOf(RpcTimeoutError);
+    const settled = rejectionOf(p);
     await w.ready();
-    await settled;
+    expect(await settled).toBeInstanceOf(RpcTimeoutError);
     // A late answer is ignored without harm.
     w.answer(w.rpcIds[0]!, "late");
     await sleep(20);

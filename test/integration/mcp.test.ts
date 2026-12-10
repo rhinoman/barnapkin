@@ -227,13 +227,9 @@ describe("MCP server", () => {
   });
 
   it("rejects an invalid board name", async () => {
-    const r = await client.callTool({ name: "get_elements", arguments: { board: "BAD" } }).catch((e: Error) => e);
-    if (r instanceof Error) {
-      expect(r.message).toMatch(/board|invalid|pattern/i);
-    } else {
-      expect(r.isError).toBe(true);
-      expect(JSON.stringify(r.content)).toMatch(/board|invalid|pattern/i);
-    }
+    const r = await call("get_elements", { board: "BAD" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/Input validation error.*board/);
   });
 });
 

@@ -19,7 +19,7 @@ const STATUS_COLORS: Record<SyncStatus, string> = {
 };
 
 export function App() {
-  const board = useMemo(boardFromUrl, []);
+  const board = useMemo(() => boardFromUrl(), []);
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [status, setStatus] = useState<{ status: SyncStatus; detail?: string }>({ status: "connecting" });
   const syncRef = useRef<BoardSync | null>(null);

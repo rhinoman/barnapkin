@@ -138,7 +138,10 @@ export class Hub {
   }
 
   closeAll(): void {
+    // Copies: cancel() and terminate() remove entries from these sets as we go.
+    // oxlint-disable-next-line unicorn/no-useless-spread
     for (const waiter of [...this.joinWaiters]) waiter.cancel();
+    // oxlint-disable-next-line unicorn/no-useless-spread
     for (const c of [...this.clients]) {
       c.ws.terminate();
       this.drop(c); // rejects its pending requests and clears their timers
@@ -252,6 +255,8 @@ export class Hub {
       elements: board.allElements(),
       appState: board.persistedAppState,
     });
+    // A copy: check() removes a waiter it resolves.
+    // oxlint-disable-next-line unicorn/no-useless-spread
     for (const waiter of [...this.joinWaiters]) waiter.check();
   }
 
