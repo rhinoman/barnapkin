@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "moosedev": {
+      "args": [
+        "--connect"
+      ],
+      "command": "moosedev",
+      "env": {
+        "MOOSEDEV_DATA_DIR": ".moosedev"
+      }
+    }
+  }
+}

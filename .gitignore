@@ -1,0 +1,17 @@
+
+# MOOSEDev: ignore the derived store/vector cache and local config,
+# but commit the canonical project-graph text (kg.nq).
+/.moosedev/*
+!/.moosedev/kg.nq
+/.env
+
+# Node / build
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local agent settings
+/.claude/settings.local.json
+
+# BarNapkin boards created while developing in this repo
+/.napkin/

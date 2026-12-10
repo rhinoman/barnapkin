@@ -1,0 +1,13 @@
+{
+  // Server, shared code, tests and tool configs. The web board has its own
+  // config in src/web/tsconfig.json; tsconfig.server.json builds the daemon.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2024", "DOM"],
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src/server", "src/shared", "test", "vite.config.ts", "vitest.config.ts", "vitest.e2e.config.ts"]
+}

@@ -1,0 +1,44 @@
+{
+  "name": "barnapkin",
+  "version": "0.1.0",
+  "description": "A shared whiteboard for a person with a pen tablet and coding agents, over MCP",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "napkin": "dist/server/cli.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,web \"tsx watch src/server/cli.ts --dev --no-open\" \"vite --open /?board=main\"",
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "node dist/server/cli.js",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "npm run build && vitest run -c vitest.e2e.config.ts"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "open": "^11.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sirv": "^3.0.2",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "playwright": "^1.65.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
