@@ -6,7 +6,7 @@ describe("isLoopbackHost", () => {
     expect(isLoopbackHost(host)).toBe(true);
   });
 
-  it.each([undefined, "", "evil.example:6275", "127.0.0.1.evil.example", "localhost.evil.example"])(
+  it.each([undefined, "", "evil.example:6275", "127.0.0.1.evil.example", "localhost.evil.example", "[not a host"])(
     "rejects %s",
     (host) => {
       expect(isLoopbackHost(host)).toBe(false);

@@ -45,9 +45,9 @@ Then tell me in a sentence or two what you tidied. I can undo it all with one Ct
 export async function diagramToPlanPrompt(ctx: ToolContext, goalArg?: string): Promise<GetPromptResult> {
   let diagram: string;
   try {
+    // Without a scope, getGraph can only fail by throwing (the board can't be read).
     const graph = await getGraph(ctx, { format: "both" });
-    const text = graph.content.map((c) => (c.type === "text" ? c.text : "")).join("\n\n");
-    diagram = graph.isError ? `(Could not read the diagram: ${text})` : text;
+    diagram = graph.content.map((c) => (c.type === "text" ? c.text : "")).join("\n\n");
   } catch (err) {
     diagram = `(Could not read the diagram: ${(err as Error).message})`;
   }

@@ -174,6 +174,19 @@ describe("hub request routing", () => {
     expect((await settled).message).toMatch(/closed/);
   });
 
+  it("keeps a request waiting on one window when another window closes", async () => {
+    const a = await windowOn("main");
+    await a.presence();
+    const b = await windowOn("main");
+    const p = daemon.hub.request("main", "snapshot", params, fast);
+    await waitFor(() => a.rpcIds.length + b.rpcIds.length > 0);
+    const [asked, other] = a.rpcIds.length > 0 ? [a, b] : [b, a];
+    other.ws.close();
+    await sleep(20);
+    asked.answer(asked.rpcIds[0]!, "done");
+    expect(await p).toBe("done");
+  });
+
   it("rejects when the window does not answer in time", async () => {
     const w = await windowOn("main");
     const p = daemon.hub.request("main", "snapshot", params, { timeoutMs: 50, waitForBrowserMs: 50 });

@@ -189,6 +189,7 @@ npm run dev          # daemon (watch mode) + Vite on :5173 with hot reload
 npm run typecheck
 npm test             # unit and integration tests
 npm run test:e2e     # builds, then drives the board in headless Chromium
+npm run coverage     # unit and integration tests with a coverage report (coverage/)
 npm run lint         # oxlint
 npm run format       # Prettier (format:check to only check)
 ```

@@ -149,6 +149,49 @@ describe("daemon", () => {
     expect(await closed).toBe(1002);
   });
 
+  it("says the board isn't built when there is no web build (development)", async () => {
+    const dev = await startDaemon({ napkinDir: join(dir, "dev", ".napkin"), webRoot: null, port: 0 });
+    try {
+      const res = await fetch(`${dev.url}/?board=main`);
+      expect(res.status).toBe(503);
+      expect(await res.text()).toMatch(/not built/);
+    } finally {
+      await dev.close();
+    }
+  });
+
+  it("answers 404 for a missing asset", async () => {
+    const res = await fetch(`${daemon.url}/assets/missing.js`);
+    expect(res.status).toBe(404);
+  });
+
+  it("closes a browser that sends binary messages", async () => {
+    const a = await connect();
+    const closed = new Promise<number>((resolve) => a.ws.once("close", (code) => resolve(code)));
+    a.ws.send(Buffer.from([1, 2, 3]), { binary: true });
+    expect(await closed).toBe(1003);
+  });
+
+  it("refuses a second hello on the same connection", async () => {
+    const a = await connect();
+    a.hello("main");
+    expect(await a.next()).toMatchObject({ type: "welcome" });
+    a.hello("other");
+    expect(await a.next()).toMatchObject({ type: "error", message: "Already joined a board" });
+  });
+
+  it("tells a browser when its board's file can't be read, and closes it", async () => {
+    await mkdir(join(dir, ".napkin"), { recursive: true });
+    await writeFile(join(dir, ".napkin", "broken.excalidraw"), "{ not json");
+    const a = await connect();
+    const closed = new Promise<number>((resolve) => a.ws.once("close", (code) => resolve(code)));
+    a.hello("broken");
+    const msg = await a.next();
+    expect(msg).toMatchObject({ type: "error" });
+    expect((msg as { message: string }).message).toMatch(/broken\.excalidraw/);
+    expect(await closed).toBe(1011);
+  });
+
   it("flushes pending saves when it closes", async () => {
     const board = await daemon.store.open("main");
     board.apply([rect("1", 1)]);

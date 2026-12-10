@@ -455,10 +455,12 @@ describe("scope selection / viewport", () => {
 
   it("errors with the board URL when no browser is connected", async () => {
     await seed("main", TWO_BOXES);
-    for (const scope of ["selection", "viewport"]) {
-      const r = await call("get_elements", { scope });
-      expect(r.isError).toBe(true);
-      expect(r.text).toContain(`${daemon.url}/?board=main`);
+    for (const tool of ["get_elements", "get_graph", "get_snapshot", "delete_elements"]) {
+      for (const scope of ["selection", "viewport"]) {
+        const r = await call(tool, { scope });
+        expect(r.isError, `${tool} ${scope}`).toBe(true);
+        expect(r.text).toContain(`${daemon.url}/?board=main`);
+      }
     }
   });
 
@@ -1088,5 +1090,100 @@ describe("write timing", () => {
       "The browser window did not answer in time. The change may still appear: check the board with get_elements before retrying.",
     );
     expect(b.rpcs).toHaveLength(1);
+  });
+});
+
+describe("edge cases", () => {
+  it("lists a board whose file can't be read with its error, alongside the others", async () => {
+    await seed("main", TWO_BOXES);
+    await mkdir(join(dir, ".napkin"), { recursive: true });
+    await writeFile(join(dir, ".napkin", "broken.excalidraw"), "{ not json");
+    const { boards } = parse(await call("list_boards"));
+    expect(boards.map((b: { name: string }) => b.name)).toEqual(["broken", "main"]);
+    expect(boards[0].error).toMatch(/broken\.excalidraw/);
+    expect(boards[1]).toMatchObject({ name: "main", elements: 5 });
+  });
+
+  it("reports a snapshot that rendered but could not be saved to a file", async () => {
+    await seed("main", TWO_BOXES);
+    // A file where the snapshots folder should be.
+    await mkdir(join(dir, ".napkin"), { recursive: true });
+    await writeFile(join(dir, ".napkin", "snapshots"), "in the way");
+    const b = await fakeBrowser("main", () => shot);
+    await b.presence();
+    const r = await call("get_snapshot", { saveToFile: true });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^Snapshot rendered but could not be saved: /);
+  });
+
+  it("says how many elements a tagged snapshot left untagged", async () => {
+    await seed("main", TWO_BOXES);
+    const b = await fakeBrowser("main", () => ({ ok: true, result: { ...shot.result, untagged: 3 } }));
+    await b.presence();
+    const meta = JSON.parse((await call("get_snapshot", { labels: true })).content[1]!.text!);
+    expect(meta.untagged).toBe("3 elements (pen strokes last) have no tag; use get_elements for their ids.");
+  });
+
+  it("reads a frame by id together with what is in it", async () => {
+    await seed("main", [
+      { id: "fr", type: "frame", x: 0, y: 0, width: 500, height: 300 },
+      { id: "in", x: 10, y: 10, frameId: "fr" },
+      { id: "out", x: 900, y: 0, frameId: null },
+    ]);
+    const r = parse(await call("get_elements", { ids: ["fr"] }));
+    expect(r.elements.map((e: { id: string }) => e.id).sort()).toEqual(["fr", "in"]);
+  });
+
+  it("reads free-standing text inside a picked shape as its label", async () => {
+    await seed("main", [
+      { id: "box", x: 0, y: 0, width: 200, height: 100 },
+      { id: "t", type: "text", x: 50, y: 40, width: 60, height: 20, text: "Cache" },
+      { id: "far", type: "text", x: 600, y: 40, width: 60, height: 20, text: "Elsewhere" },
+    ]);
+    const g = JSON.parse((await call("get_graph", { ids: ["box"], format: "json" })).content[0]!.text!);
+    expect(g.nodes.map((n: { id: string; label: string }) => [n.id, n.label])).toEqual([["box", "Cache"]]);
+    expect(JSON.stringify(g)).not.toContain("Elsewhere");
+  });
+
+  it("deletes nothing for unknown ids and names them", async () => {
+    await seed("main", TWO_BOXES);
+    const b = await fakeBrowser("main", (msg) => ({ ok: true, result: applied(msg.params) }));
+    await b.presence();
+    const r = parse(await call("delete_elements", { ids: ["nope", "gone"] }));
+    expect(r).toMatchObject({ deleted: [], missing: ["nope", "gone"] });
+    expect(b.rpcs).toHaveLength(0);
+  });
+
+  it("refuses to delete or replace the selection when nothing is selected", async () => {
+    await seed("main", TWO_BOXES);
+    const b = await fakeBrowser("main", (msg) => ({ ok: true, result: applied(msg.params) }));
+    await b.presence({ selectedIds: [] });
+    for (const r of [
+      await call("delete_elements", { scope: "selection" }),
+      await call("replace_elements", {
+        delete: { scope: "selection" },
+        elements: [{ type: "rectangle", x: 0, y: 0, label: "New" }],
+      }),
+    ]) {
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe("The user has nothing selected on the board.");
+    }
+    expect(b.rpcs).toHaveLength(0);
+  });
+
+  it("tidy words a viewport scope as what is on the user's screen", async () => {
+    const r = await client.getPrompt({ name: "tidy", arguments: { scope: "viewport" } });
+    expect((r.messages[0]!.content as { text: string }).text).toContain(
+      'Tidy my pen sketch on the part of the board on my screen into clean shapes, using the napkin tools (pass scope: "viewport")',
+    );
+  });
+
+  it("diagram_to_plan explains a board it could not read instead of failing", async () => {
+    await mkdir(join(dir, ".napkin"), { recursive: true });
+    await writeFile(join(dir, ".napkin", "main.excalidraw"), "{ not json");
+    const r = await client.getPrompt({ name: "diagram_to_plan" });
+    expect((r.messages[0]!.content as { text: string }).text).toMatch(
+      /\(Could not read the diagram: .*main\.excalidraw/,
+    );
   });
 });

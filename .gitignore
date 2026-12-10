@@ -15,3 +15,6 @@ dist/
 
 # BarNapkin boards created while developing in this repo
 /.napkin/
+
+# Test coverage reports (npm run coverage)
+coverage/

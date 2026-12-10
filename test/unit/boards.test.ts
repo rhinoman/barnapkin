@@ -152,14 +152,21 @@ describe("BoardStore", () => {
         type: "excalidraw",
         version: 2,
         source: "https://excalidraw.com",
-        elements: [{ id: "x", type: "ellipse" }], // hand-trimmed: no merge fields
+        // Hand-trimmed: no merge fields, or only some of them.
+        elements: [
+          { id: "x", type: "ellipse" },
+          { id: "v", type: "rectangle", version: 5, index: "a1" },
+        ],
         appState: { viewBackgroundColor: "#fffce8", gridSize: 20, zoom: { value: 2 } },
         files: { f1: { id: "f1" } },
       }),
     );
     const store = fastStore();
     const board = await store.open("imported");
-    expect(board.liveElements()[0]).toMatchObject({ id: "x", version: 1, versionNonce: 0, isDeleted: false });
+    const byId = new Map(board.liveElements().map((e) => [e.id, e]));
+    const [x, v] = [byId.get("x"), byId.get("v")];
+    expect(x).toMatchObject({ id: "x", version: 1, versionNonce: 0, isDeleted: false });
+    expect(v).toMatchObject({ id: "v", version: 5, versionNonce: 0, isDeleted: false });
     expect(board.persistedAppState).toEqual({ viewBackgroundColor: "#fffce8", gridSize: 20 });
 
     board.apply([rect("y", 1)]);
@@ -178,6 +185,20 @@ describe("BoardStore", () => {
     await writeFile(file, JSON.stringify({ type: "something-else" }));
     await expect(store.open("broken")).rejects.toThrow(/not an Excalidraw document/);
     expect(await readFile(file, "utf8")).toBe(JSON.stringify({ type: "something-else" }));
+  });
+
+  it("reports a board file it can't read, and opens it once it can", async () => {
+    // A folder where the file should be.
+    await mkdir(join(napkinDir, "odd.excalidraw"), { recursive: true });
+    const store = fastStore();
+    await expect(store.open("odd")).rejects.toThrow(/EISDIR/);
+    await rm(join(napkinDir, "odd.excalidraw"), { recursive: true });
+    expect((await store.open("odd")).liveElements()).toEqual([]);
+  });
+
+  it("reports a .napkin that is not a folder instead of listing nothing", async () => {
+    await writeFile(napkinDir, "not a folder");
+    await expect(fastStore().list()).rejects.toThrow(/ENOTDIR/);
   });
 
   it("rejects board names that could escape .napkin/", async () => {
