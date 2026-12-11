@@ -2,11 +2,34 @@
   "name": "barnapkin",
   "version": "0.1.0",
   "description": "A shared whiteboard for a person with a pen tablet and coding agents, over MCP",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "whiteboard",
+    "excalidraw",
+    "diagram",
+    "claude-code",
+    "codex",
+    "opencode",
+    "pen-tablet",
+    "wacom"
+  ],
+  "homepage": "https://github.com/rhinoman/barnapkin#readme",
+  "bugs": {
+    "url": "https://github.com/rhinoman/barnapkin/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rhinoman/barnapkin.git"
+  },
+  "license": "Apache-2.0",
   "type": "module",
-  "private": true,
   "bin": {
     "napkin": "dist/server/cli.js"
   },
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=24"
   },
@@ -21,22 +44,22 @@
     "lint": "oxlint --deny-warnings",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "simple-git-hooks",
-    "coverage": "vitest run --coverage"
+    "hooks": "simple-git-hooks",
+    "coverage": "vitest run --coverage",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "prepublishOnly": "npm run clean && npm run typecheck && npm run lint && npm test && npm run test:e2e"
   },
   "dependencies": {
-    "@excalidraw/excalidraw": "0.18.1",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.5.0",
     "fractional-indexing": "3.2.0",
     "open": "^11.0.4",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "sirv": "^3.0.2",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@modelcontextprotocol/client": "^2.5.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
@@ -49,13 +72,14 @@
     "oxlint": "^1.97.0",
     "playwright": "^1.65.2",
     "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "simple-git-hooks": "^2.14.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
-  "license": "Apache-2.0",
   "simple-git-hooks": {
     "pre-commit": "npx lint-staged",
     "preserveUnused": true

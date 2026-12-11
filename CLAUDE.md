@@ -140,6 +140,7 @@ The loop:
 - **Commands:** `npm run dev` (daemon `--dev` + Vite on :5173), `npm run build`,
   `npm start` (built daemon on :6275), `npm run typecheck`, `npm test` (unit + integration),
   `npm run test:e2e` (builds, then headless Chromium via Playwright), `npm run lint` (oxlint),
-  `npm run format` (Prettier). A pre-commit hook (simple-git-hooks + lint-staged) formats and
-  lints staged files; `preserveUnused` keeps the MOOSEDev hooks in `.git/hooks`.
+  `npm run format` (Prettier). A pre-commit hook (simple-git-hooks + lint-staged, installed by
+  `npm run hooks`) formats and lints staged files; `preserveUnused` keeps the MOOSEDev hooks in
+  `.git/hooks`. There is no `prepare` script on purpose: npm would run it on users' installs.
 - **Debugging:** open the board with `?debug` to get the Excalidraw API as `window.napkinApi`.

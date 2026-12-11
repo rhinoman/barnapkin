@@ -39,12 +39,10 @@ The board is [Excalidraw](https://excalidraw.com), and boards are saved as ordin
 ## Install
 
 ```sh
-git clone https://github.com/rhinoman/barnapkin.git
-cd barnapkin
-npm install
-npm run build
-npm link        # puts `napkin` on your PATH
+npm install -g barnapkin    # puts `napkin` on your PATH
 ```
+
+To run it from source instead, see [Development](#development).
 
 ## Run
 
@@ -185,6 +183,14 @@ anything running on your machine can read and draw on your boards.
 ## Development
 
 ```sh
+git clone https://github.com/rhinoman/barnapkin.git
+cd barnapkin
+npm install
+npm run build
+npm link             # puts this checkout's `napkin` on your PATH
+```
+
+```sh
 npm run dev          # daemon (watch mode) + Vite on :5173 with hot reload
 npm run typecheck
 npm test             # unit and integration tests
@@ -196,8 +202,8 @@ npm run format       # Prettier (format:check to only check)
 
 The e2e tests need Playwright's Chromium: `npx playwright install chromium`.
 
-`npm install` sets up a pre-commit hook that runs Prettier and oxlint on the files you
-commit. It leaves other git hooks in place. ESLint isn't used because typescript-eslint
+`npm run hooks` (once per clone) installs a pre-commit hook that runs Prettier and oxlint on
+the files you commit. It leaves other git hooks in place. ESLint isn't used because typescript-eslint
 doesn't support TypeScript 7 yet.
 
 Layout:
