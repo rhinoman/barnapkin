@@ -1,6 +1,6 @@
 {
   "name": "barnapkin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A shared whiteboard for a person with a pen tablet and coding agents, over MCP",
   "keywords": [
     "mcp",
