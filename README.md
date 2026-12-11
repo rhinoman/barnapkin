@@ -1,6 +1,12 @@
 <h1 align="center">
-  <img src="docs/images/title.png" alt="BarNapkin: a shared whiteboard for you and your coding agent" width="720">
+  <img src="https://raw.githubusercontent.com/rhinoman/barnapkin/main/docs/images/title.png" alt="BarNapkin: a shared whiteboard for you and your coding agent" width="720">
 </h1>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/barnapkin"><img src="https://img.shields.io/npm/v/barnapkin" alt="npm version"></a>
+  <a href="https://github.com/rhinoman/barnapkin/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/barnapkin" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/node/v/barnapkin" alt="Node.js 24 or newer">
+</p>
 
 You sketch with a pen tablet. Your agent (Claude Code, Codex, opencode) reads the sketch over
 [MCP](https://modelcontextprotocol.io), suggests additions, draws them on the board, tidies
@@ -8,7 +14,7 @@ your scribbles into clean boxes and arrows, and pulls the diagram out as a graph
 text to plan from.
 
 <p align="center">
-  <img src="docs/images/napkin.png" alt="A BarNapkin board showing BarNapkin's own architecture: the browser tab, the napkin daemon's modules, the board file and the coding agents, connected by arrows" width="880">
+  <img src="https://raw.githubusercontent.com/rhinoman/barnapkin/main/docs/images/napkin.png" alt="A BarNapkin board showing BarNapkin's own architecture: the browser tab, the napkin daemon's modules, the board file and the coding agents, connected by arrows" width="880">
   <br>
   <em>BarNapkin's architecture, drawn on the napkin by a coding agent over MCP. The smiley is by hand.</em>
 </p>
@@ -30,6 +36,23 @@ The board is [Excalidraw](https://excalidraw.com), and boards are saved as ordin
 > Claude Code. Codex and opencode should work since everything is standard MCP, but haven't
 > been tried yet.
 
+## Quick start
+
+```sh
+npm install -g barnapkin
+cd ~/code/my-project
+napkin                  # starts the board and opens it in your browser
+```
+
+Then, in another terminal, connect your agent once (this is for Claude Code; `napkin
+mcp-config` prints the commands for Codex and opencode too):
+
+```sh
+claude mcp add --transport http napkin http://127.0.0.1:6275/mcp
+```
+
+Sketch something, and ask your agent to look at the napkin.
+
 ## Requirements
 
 - Node.js 24 or newer
@@ -41,6 +64,13 @@ The board is [Excalidraw](https://excalidraw.com), and boards are saved as ordin
 ```sh
 npm install -g barnapkin    # puts `napkin` on your PATH
 ```
+
+Or try it without installing: `npx barnapkin` runs `napkin`, and `npx barnapkin mcp-config`
+prints the agent setup.
+
+To update, run `npm install -g barnapkin@latest`; to remove it, `npm uninstall -g barnapkin`.
+Your boards stay in each project's `.napkin/`. If you use a Node version manager (nvm, fnm,
+volta), global packages belong to one Node version, so install it under Node 24 or newer.
 
 To run it from source instead, see [Development](#development).
 
@@ -218,4 +248,4 @@ Open the board with `?debug` to get the Excalidraw API as `window.napkinApi` in 
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://github.com/rhinoman/barnapkin/blob/main/LICENSE)
